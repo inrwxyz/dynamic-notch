@@ -7,7 +7,6 @@ mod brightness;
 mod clipboard;
 mod island_window;
 mod live;
-mod locker_bridge;
 mod media;
 mod net;
 mod nexus_bridge;
@@ -59,7 +58,7 @@ fn main() {
         std::thread::sleep(Duration::from_secs(5));
     }
 
-    // SINGLE INSTANCE GUARD: only exit if a REAL Inex Island answers. Anything else on this
+    // SINGLE INSTANCE GUARD: only exit if a REAL Dynamic Notch instance answers. Anything else on this
     // port (or a dead leftover) must not make the app quit silently.
     if let Ok(mut stream) = TcpStream::connect_timeout(
         &std::net::SocketAddr::V4(std::net::SocketAddrV4::new(
@@ -76,7 +75,7 @@ fn main() {
             startup::log("another instance is running, exiting");
             return;
         }
-        startup::log("port 49871 answered but not Inex Island, starting anyway");
+        startup::log("port 49871 answered but not Dynamic Notch, starting anyway");
     }
 
     tauri::Builder::default()
@@ -98,7 +97,6 @@ fn main() {
             brightness::start(app.handle().clone());
             shelf::setup_shelf_drop(app.handle().clone());
             visualizer::setup_audio_visualization(app.handle().clone());
-            locker_bridge::start(app.handle().clone());
             nexus_bridge::start(app.handle().clone());
             clipboard::start_screenshot_watch(app.handle().clone());
             screentime::start();
@@ -162,13 +160,13 @@ fn main() {
             // System Tray Icon & Menu (Open Settings / Restart / Quit)
             let open_i = MenuItem::with_id(app, "settings", "Open Settings", true, None::<&str>)?;
             let restart_i =
-                MenuItem::with_id(app, "restart", "Restart Inex Island", true, None::<&str>)?;
-            let quit_i = MenuItem::with_id(app, "quit", "Quit Inex Island", true, None::<&str>)?;
+                MenuItem::with_id(app, "restart", "Restart Dynamic Notch", true, None::<&str>)?;
+            let quit_i = MenuItem::with_id(app, "quit", "Quit Dynamic Notch", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open_i, &restart_i, &quit_i])?;
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("Inex Island")
+                .tooltip("Dynamic Notch")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "settings" => {
                         let h = app.clone();

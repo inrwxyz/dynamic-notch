@@ -1,4 +1,4 @@
-// Toasts, Locker Pro Biometric Unlock, Windows Credential Prompts & Nexus Assistant Bridge
+// Toasts, Windows Biometric Unlock, Credential Prompts & Nexus Assistant Bridge
 import { appState } from '../../core/state.js';
 import { loadSettings } from '../../core/settings.js';
 import { bus } from '../../core/bus.js';
@@ -7,8 +7,8 @@ import { goCompact, reportIslandSize, cancelCloseEase, ISLAND_WIN_W } from '../.
 import { renderCenter, rtcPeers, endTransferStats } from '../file-transfer/index.js';
 import { updateClocks } from '../clock/index.js';
 import { refreshMedia } from '../media/index.js';
-import { triggerTimerAlarm, startTimerWithSecs } from '../timer/index.js';
-import { showDeviceHud, hudRestoreSize, showBtConnectHud, BOLT_SVG, LOW_BATT_SVG } from '../bluetooth/index.js';
+import { startTimerWithSecs } from '../timer/index.js';
+import { hudRestoreSize } from '../bluetooth/index.js';
 
 interface NexusPayload {
   level?: number;
@@ -23,17 +23,6 @@ interface NexusPayload {
   duration?: number | string;
   status?: string;
   text?: string;
-}
-
-interface LockerPayload {
-  ts?: number | string;
-  event?: string;
-  type?: string;
-  target?: string;
-  hb?: boolean;
-  kind?: string;
-  pct?: string | number;
-  dir?: string;
 }
 
 const SVG_A = '<svg viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">';
@@ -222,9 +211,6 @@ export function triggerBiometricMorph(type: string, label?: string): void {
   }, 2350);
 }
 
-let testTransferTimer: ReturnType<typeof setInterval> | undefined;
-let lastLockerTs = 0;
-let lastLockToast = { target: '', at: 0 };
 const LOCKER_LEASE_MS = 8000;
 
 const XFER_UP = '<line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>';
@@ -509,33 +495,13 @@ export function triggerNexusVoiceAnimation(status: string, text?: string, payloa
 let lockPrev = false;
 let lockUnlockT: ReturnType<typeof setTimeout> | undefined;
 let lastNexusTs = 0;
-let lockerWaitTarget = '';
 let nativeWaiting = false;
-let lockerStepT: ReturnType<typeof setTimeout> | undefined;
 
-// Locker events use the same island morph as the unlock animation (nexusEnter / nexusSetMode / nexusExit).
-// "waiting" stays up as long as Locker Pro keeps the prompt alive (same 8 s lease as before), the result swaps the glyph.
-function lockerWaitStart(label: string, native: boolean): boolean {
-  clearTimeout(lockerStepT);
+function nativePromptStart(label: string): boolean {
   if (!nexusEnter()) return false;
-  nativeWaiting = !!native;
-  lockerWaitTarget = label;
+  nativeWaiting = true;
   nexusSetMode('lockwait', label, LOCKER_LEASE_MS, false);
   return true;
-}
-
-function lockerWaitEnd(): void {
-  clearTimeout(lockerStepT);
-  nativeWaiting = false;
-}
-
-// completion-only events (pair, remove, lock): the glyph draws itself, then the check / cross
-function lockerFlash(glyphMode: string, label: string, endMode: string): void {
-  clearTimeout(lockerStepT);
-  lockerWaitEnd();
-  if (!nexusEnter()) return;
-  nexusSetMode(glyphMode, label, 4000, false);
-  lockerStepT = setTimeout(() => nexusSetMode(endMode, label, 4000, false), 900);
 }
 
 export function initToastsLocker(): void {
@@ -555,102 +521,10 @@ export function initToastsLocker(): void {
   bus.on<{ pct: number; speed?: string; name?: string }>('transfer:progress', ({ pct, speed, name }) => updateCompactTransferPct(pct, speed, name));
   bus.on('transfer:finish', () => finishCompactTransferUI());
 
-  listenTauri<LockerPayload | string>('locker-unlock', (event) => {
-    let raw: unknown = (event && event.payload !== undefined) ? event.payload : event;
-    if (typeof raw === 'string') {
-      try { raw = JSON.parse(raw); } catch (err) { console.warn('JSON parse error in locker-unlock:', err); }
-    }
-    const payload: LockerPayload = (raw && typeof raw === 'object') ? (raw as LockerPayload) : {};
-
-    const evTs = Number(payload.ts) || 0;
-    if (evTs) {
-      if (evTs < lastLockerTs && lastLockerTs - evTs < 60000) return;
-      lastLockerTs = evTs;
-    }
-
-    const evName = payload.event || (payload.type ? 'locker_unlock' : '');
-    const tgt = payload.target ? String(payload.target) : '';
-
-    if (evName === 'locker_prompt') {
-      if (payload.hb) {
-        if (nexusIsMode('lockwait')) nexusArmLease(LOCKER_LEASE_MS);
-        return;
-      }
-      lockerWaitStart(tgt || 'Locked', false);
-    } else if (evName === 'locker_wrong') {
-      clearTimeout(lockerStepT);
-      if (!nexusEnter()) return;
-      nexusSetMode('fail', 'Incorrect', LOCKER_LEASE_MS, false);
-      lockerStepT = setTimeout(() => nexusSetMode('lockwait', tgt || lockerWaitTarget || 'Locked', LOCKER_LEASE_MS, false), 1250);
-    } else if (evName === 'locker_cancel') {
-      lockerWaitEnd();
-      if (nexusIsMode('lockwait') || nexusIsMode('fail')) nexusExit();
-    } else if (evName === 'locker_unlock') {
-      lockerWaitEnd();
-      const kind = payload.type === 'fingerprint' ? 'fingerprint' : payload.type === 'charging' ? 'charging' : payload.type === 'low_battery' ? 'low_battery' : payload.type === 'alarm' ? 'alarm' : payload.type === 'transfer' ? 'transfer' : payload.type === 'bluetooth' ? 'bluetooth' : 'scan';
-      const targetName = tgt || 'Unlocked';
-      const waiting = nexusIsMode('lockwait') || nexusIsMode('fail');
-
-      if (kind === 'alarm') {
-        nexusAbort();
-        triggerTimerAlarm();
-      } else if (kind === 'scan' || kind === 'fingerprint') {
-        playStatusSound('lock', 'lock');
-        if (waiting) {
-          // the waiting morph is still up: swap its glyph instead of restarting the animation
-          if (kind === 'fingerprint') {
-            nexusSetMode('finger', targetName, 4000, false);
-            lockerStepT = setTimeout(() => nexusSetMode('done', targetName, 4000, false), 1150);
-          } else {
-            nexusSetMode('done', targetName, 4000, false);
-          }
-        } else {
-          triggerBiometricMorph(kind, targetName);
-        }
-      } else if (kind === 'charging') {
-        showDeviceHud({ iconHTML: BOLT_SVG, battery: true, plain: true, accent: 'green', name: 'Charging', tag: `${payload.target || '85%'} \u2022 MagSafe Power`, pct: parseInt(String(payload.target || ''), 10) || 85, ms: 3200 });
-      } else if (kind === 'low_battery') {
-        showDeviceHud({ iconHTML: LOW_BATT_SVG, battery: true, plain: true, accent: 'amber', name: 'Low Battery', tag: `${payload.target || '18%'} \u2022 Connect Power`, pct: parseInt(String(payload.target || ''), 10) || 18, ms: 3800 });
-      } else if (kind === 'bluetooth') {
-        showBtConnectHud(payload.target || 'AirPods Pro', payload.kind || 'headphones', parseInt(String(payload.pct ?? ''), 10) || 90);
-      } else if (kind === 'transfer') {
-        clearInterval(testTransferTimer);
-        appState.xferDir = payload.dir === 'recv' ? 'recv' : 'send';
-        startCompactTransferUI();
-        let p = 0;
-        testTransferTimer = setInterval(() => {
-          p += 10;
-          if (p >= 100) {
-            p = 100;
-            clearInterval(testTransferTimer);
-            updateCompactTransferPct(100);
-            lastReportedPct = 100;
-            setTimeout(() => {
-              finishCompactTransferUI();
-            }, 600);
-          } else {
-            updateCompactTransferPct(p);
-          }
-        }, 200);
-      }
-    } else if (evName === 'locker_pair') {
-      lockerFlash('phone', 'Paired', 'done');
-    } else if (evName === 'locker_unpair') {
-      lockerFlash('phoneOff', 'Unpaired', 'fail');
-    } else if (evName === 'locker_remove') {
-      lockerFlash('folderDel', 'Removed', 'done');
-    } else if (evName === 'locker_lock') {
-      const nowMs = Date.now();
-      if (lastLockToast.target === tgt && nowMs - lastLockToast.at < 3000) return;
-      lastLockToast = { target: tgt, at: nowMs };
-      lockerFlash('folderAdd', 'Locked', 'done');
-    }
-  });
-
   listenTauri<{ active?: boolean }>('native-prompt-changed', (event) => {
     const on = !!(event && event.payload && event.payload.active);
     if (on && !nativeWaiting) {
-      lockerWaitStart('Locked', true);
+      nativePromptStart('Locked');
     } else if (!on && nativeWaiting) {
       nativeWaiting = false;
       if (!nexusIsMode('lockwait')) return;

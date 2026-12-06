@@ -34,16 +34,18 @@
 .cal-nav-bar {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
   padding: 2px 0;
 }
 .cal-month-heading {
-  flex: 1;
+  flex: none;
   font-size: 13px;
   font-weight: 700;
   line-height: 1;
   color: #f5f5f7;
   letter-spacing: -0.01em;
+  margin-left: 4px;
   white-space: nowrap;
 }
 .cal-month-heading .yr {
@@ -68,21 +70,6 @@
 }
 .cal-nav-btn:hover { background: rgba(255, 255, 255, 0.18); }
 .cal-nav-btn:active { transform: scale(0.88); }
-.cal-today-btn {
-  font-size: 10px;
-  font-weight: 600;
-  background: rgba(255, 255, 255, 0.08);
-  border: 0;
-  border-radius: 11px;
-  height: 22px;
-  padding: 0 10px;
-  color: var(--cal-accent);
-  cursor: pointer;
-  transition: background 0.14s ease, opacity 0.2s ease, transform 0.14s ease;
-}
-.cal-today-btn:hover { background: rgba(255, 255, 255, 0.18); }
-.cal-today-btn:active { transform: scale(0.94); }
-.cal-today-btn.ghost { opacity: 0; pointer-events: none; }
 .cal-weekdays {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
@@ -129,10 +116,9 @@
   opacity: 1;
   box-shadow: 0 0 10px rgba(255, 69, 58, 0.45);
 }
-.cal-month-heading { order: 0; }
-#btn-cal-prev { order: 1; }
-#btn-cal-next { order: 2; }
-.cal-today-btn { order: 3; }
+#btn-cal-prev { order: 0; }
+#btn-cal-next { order: 1; }
+.cal-month-heading { order: 2; }
 /* calendar needs 6 week rows: a little taller than the other sub menus */
 .island.state-sub.is-cal { height: 246px; }
 

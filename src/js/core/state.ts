@@ -32,6 +32,8 @@ export const appState: AppState = {
   keepOpen: false,
   notesPinnedOpen: false,
   snipCapturing: false,
+  snipSuppressUntil: 0,
+  lastLoadAt: 0,
   deckSubId: null, // view id shown in the deck menu's in-place sub panel (null = home)
   deckTrayByDrag: false,
 };

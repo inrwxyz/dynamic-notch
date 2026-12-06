@@ -365,7 +365,6 @@ export function renderCalendarGrid(dir?: 'next' | 'prev'): void {
   title.innerHTML = `${CAL_MONTHS[month]}<span class="yr">${year}</span>`;
 
   const today = new Date();
-  const isThisMonth = today.getFullYear() === year && today.getMonth() === month;
   const firstDayIndex = new Date(year, month, 1).getDay();
 
   const frag = document.createDocumentFragment();
@@ -388,8 +387,6 @@ export function renderCalendarGrid(dir?: 'next' | 'prev'): void {
     void container.offsetWidth;
     container.classList.add(dir === 'prev' ? 'slide-prev' : 'slide-next');
   }
-  const todayBtn = $('btn-cal-today');
-  if (todayBtn) todayBtn.classList.toggle('ghost', isThisMonth);
 
   if (appState.currentView === 'view-calendar') {
     reportIslandSize({ width: ISLAND_WIN_W, height: 268 + (hudIsFloating() ? 12 : 0) });
@@ -483,12 +480,6 @@ export function initTimer(): void {
   // Calendar
   $('btn-cal-prev')?.addEventListener('click', () => calShift(-1));
   $('btn-cal-next')?.addEventListener('click', () => calShift(1));
-  $('btn-cal-today')?.addEventListener('click', () => {
-    const now = new Date();
-    const dir: 'prev' | 'next' = (now.getFullYear() * 12 + now.getMonth()) < (calCurrent.getFullYear() * 12 + calCurrent.getMonth()) ? 'prev' : 'next';
-    calCurrent = now;
-    renderCalendarGrid(dir);
-  });
 
   let calWheelAt = 0;
   document.querySelector('#view-calendar .cal-container')?.addEventListener('wheel', (e) => {

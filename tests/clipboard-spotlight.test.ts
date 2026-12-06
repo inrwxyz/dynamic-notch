@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { clipFileName, clipHashString, clipPathKey } from '../src/js/features/clipboard/index.js';
+import { appState } from '../src/js/core/state.js';
+import { clipFileName, clipHashString, clipPathKey, isNoteSnipSuppressed } from '../src/js/features/clipboard/index.js';
 import {
   SEARCH_URL,
   buildWebFallbackItem,
@@ -86,5 +87,18 @@ describe('clipboard key normalization and spotlight URL resolution', () => {
     expect(resolveSubmitAction(false, 'spotify', true)).toBe('item');
     expect(resolveSubmitAction(false, 'random query', false)).toBe('web');
     expect(resolveSubmitAction(false, '', false)).toBe('noop');
+  });
+
+  it('suppresses duplicate clipboard captures during Quick Notes snip and post-attach grace window', () => {
+    appState.snipCapturing = true;
+    appState.snipSuppressUntil = 0;
+    expect(isNoteSnipSuppressed(1000)).toBe(true);
+
+    appState.snipCapturing = false;
+    appState.snipSuppressUntil = 3500;
+    expect(isNoteSnipSuppressed(2000)).toBe(true);
+    expect(isNoteSnipSuppressed(4000)).toBe(false);
+
+    appState.snipSuppressUntil = 0;
   });
 });

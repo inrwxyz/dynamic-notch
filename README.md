@@ -1,23 +1,23 @@
 <div align="center">
 
-# Inex Island 🏝️
+# Dynamic Notch 🏝️
 
-**A Dynamic Island and control center for Windows 10 & 11.**  
+**A Dynamic Notch and control center for Windows 10 & 11.**  
 Built with Tauri 2 and Rust.
 
 ![Platform](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=flat-square&logo=windows)
 ![Tauri](https://img.shields.io/badge/Tauri-2-FFC131?style=flat-square&logo=tauri)
 ![Rust](https://img.shields.io/badge/Rust-2021-DEA584?style=flat-square&logo=rust)
-![Version](https://img.shields.io/badge/version-1.2.3-brightgreen?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.2.4-brightgreen?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPLv3-blue?style=flat-square)
 
 <br/>
 
 ### Bezel Notch & Interface Overview
-<img src="assets/inex-island-bezel.png" alt="Inex Island Bezel Notch Showcase" width="100%" />
+<img src="assets/inex-island-bezel.png" alt="Dynamic Notch Bezel Showcase" width="100%" />
 
-### Floating Island Mode
-<img src="assets/inex-island-floating.png" alt="Inex Island Floating Mode Showcase" width="100%" />
+### Floating Notch Mode
+<img src="assets/inex-island-floating.png" alt="Dynamic Notch Floating Mode Showcase" width="100%" />
 
 </div>
 
@@ -107,7 +107,7 @@ Minimum system requirement: Windows 10 (version 1903+) or Windows 11 with WebVie
 
 ## Engineering Architecture & Performance
 
-Inex Island is engineered for minimal idle overhead (low idle CPU usage, disk-backed notes loaded on demand, and reduced WebView2 working-set footprint via `MEMORY_USAGE_TARGET_LEVEL_LOW` and working-set trimming) while preserving smooth native-feeling animations:
+Dynamic Notch is engineered for minimal idle overhead (low idle CPU usage, disk-backed notes loaded on demand, and reduced WebView2 working-set footprint via `MEMORY_USAGE_TARGET_LEVEL_LOW` with hover pre-warm) while preserving smooth native-feeling animations:
 
 - **Fixed-Size Click-Through Win32 Window**: Rather than resizing the HWND on every expand/collapse frame (which causes DWM flicker and lateral jitter), [`src-tauri/src/island_window.rs`](src-tauri/src/island_window.rs) positions the transparent overlay once via `SetWindowPos` and dynamically toggles `set_ignore_cursor_events` from a lightweight cursor hit-poller (`16ms` near the notch bounds, `70ms` elsewhere).
 - **Event-Driven over Polling**: Power state (`live.rs`), WMI display brightness (`brightness.rs`), Core Audio session mute/device switches (`audio_events.rs`), Windows SMTC media changes (`media.rs`), Wi-Fi & Bluetooth radios (`radios.rs`), and Win32 hotkeys / session lock events (`native_events.rs`) are pushed to the UI via OS callbacks. Hardware telemetry (`sys_stats.rs`) runs only when stats widgets are active, and WASAPI loopback FFT (`visualizer.rs`) starts paused and auto-suspends whenever audio pauses, Smart Mode fullscreen hides the island, or a non-visualizer view (like Control Deck or Glass Media Card) is active.
@@ -120,7 +120,7 @@ For deeper component diagrams and module responsibilities, see [ARCHITECTURE.md]
 ## Project Structure
 
 ```
-inex-island/
+dynamic-notch/
 ├── styles-parts/       Modular CSS sheets, assembled into src/styles.css
 ├── scripts/            Style assembly (build-styles.mjs) and Playwright Golden UI harness
 ├── tests/              Vitest unit test suite (settings, solar/prayer, currency, spotlight, clipboard, notes, weather-sync)
@@ -178,8 +178,8 @@ inex-island/
 
 ```bash
 # Clone the repository
-git clone https://github.com/inrwxyz/inex-island.git
-cd inex-island
+git clone https://github.com/inrwxyz/dynamic-notch.git
+cd dynamic-notch
 
 # Install dependencies
 npm ci
@@ -204,8 +204,8 @@ npm run build
 ```
 
 The compiled release installers are generated in:
-- `src-tauri/target/release/bundle/nsis/Inex Island_1.2.3_x64-setup.exe`
-- `src-tauri/target/release/bundle/msi/Inex Island_1.2.3_x64_en-US.msi`
+- `src-tauri/target/release/bundle/nsis/Dynamic Notch_1.2.4_x64-setup.exe`
+- `src-tauri/target/release/bundle/msi/Dynamic Notch_1.2.4_x64_en-US.msi`
 
 ---
 

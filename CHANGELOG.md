@@ -1,6 +1,16 @@
 # Changelog
 
-All notable changes to Inex Island are documented in this file.
+All notable changes to Dynamic Notch (formerly Inex Island) are documented in this file.
+
+## [1.2.4] - 2026-12-06
+
+### Changed & Fixed
+- **Rebranded as Dynamic Notch (`com.dynamic.notch`)**: Updated product identity, executable (`dynamic-notch.exe`), local AppData directory (`com.dynamic.notch`), updater/repository URL (`inrwxyz/dynamic-notch`), and Nexus IPC pipe (`\\.\pipe\DynamicNotchNexus`).
+- **Smooth Menu Open Under Low-Memory Mode**: Added 120px notch-halo pointer pre-warm (`start_hit_poller` in `island_window.rs`) and frame-deferred secondary radio refreshes in `openControlMenu()` while re-engaging `LOW` memory immediately on pointer leave/collapse.
+- **Accurate Real-Time CPU & RAM Stats**: Reset stale `CPU_PREV` gaps via a 160ms async prime delta (`sample_cpu_percent()` in `sys_stats.rs`) and update Control Deck stats at 1s (`LOAD_INTERVAL_DECK_MS`) with zero polling when stats are not visible.
+- **Duplicate-Free Quick Notes Snip**: Cleans up newly created Snipping Tool auto-saves from `Pictures\Screenshots` after attachment (`cleanup_auto_saved_snips`) and suppresses duplicate `screenshot-added` / clipboard history cache entries during snip capture.
+- **Calendar Header Alignment**: Removed `#btn-cal-today` (`Today`) and aligned `‹ › <Month Year>` cleanly on the right edge opposite `< Back`.
+- **Bridge Cleanup**: Removed the external Locker Pro named pipe (`locker_bridge.rs` / `locker-unlock`) while keeping Windows `session-lock-changed` and `native-prompt-changed` lock animations intact.
 
 ## [1.2.3] - 2026-12-02
 

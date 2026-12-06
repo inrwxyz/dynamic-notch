@@ -351,7 +351,7 @@ mod imp {
                                         .as_ref()
                                         .map(|(k, t)| k == &key && t.elapsed() < Duration::from_secs(2))
                                         .unwrap_or(false);
-                                    if !dup {
+                                    if !dup && !crate::notes::is_screenshot_watch_suppressed() {
                                         last_added = Some((key, Instant::now()));
                                         let _ = app.emit(
                                             "screenshot-added",

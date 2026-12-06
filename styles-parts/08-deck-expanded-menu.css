@@ -141,9 +141,9 @@
   font-size: 11px;
   font-weight: 700;
   color: var(--menu-fg);
-  margin: 0 4px 0 0;
+  margin: 0 0 0 4px;
   white-space: nowrap;
-  order: 0;
+  order: 2;
 }
 .mx-sub-actions .cal-month-heading .yr {
   font-size: 10px;
@@ -164,34 +164,13 @@
   padding: 0;
   cursor: pointer;
   border: none;
-  order: 1;
+  order: 0;
 }
 .mx-sub-actions #btn-cal-next {
-  order: 2;
+  order: 1;
 }
 .mx-sub-actions .cal-nav-btn:hover {
   background: color-mix(in srgb, var(--menu-fg) 18%, transparent);
-}
-.mx-sub-actions .cal-today-btn {
-  font-size: 9.5px;
-  font-weight: 600;
-  padding: 1px 6px;
-  height: 18px;
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--deck-accent, #0a84ff) 18%, transparent);
-  color: var(--deck-accent, #0a84ff);
-  cursor: pointer;
-  margin-left: 2px;
-  border: none;
-  order: 3;
-}
-.mx-sub-actions .cal-today-btn:hover {
-  background: var(--deck-accent, #0a84ff);
-  color: var(--deck-accent-fg, #fff);
-}
-.mx-sub-actions .cal-today-btn.ghost {
-  opacity: 0;
-  pointer-events: none;
 }
 .mx-sub-actions .top-tool-btn {
   font-size: 10px;

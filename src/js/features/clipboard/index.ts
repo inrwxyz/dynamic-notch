@@ -447,9 +447,17 @@ export function recordClipboardPayload(got: ClipboardPayload | null): boolean {
   return false;
 }
 
+export function isNoteSnipSuppressed(now = Date.now()): boolean {
+  return !!appState.snipCapturing || now < (appState.snipSuppressUntil || 0);
+}
+
 export async function checkSystemClipboard(): Promise<void> {
   try {
     const seq = await tryInvoke<number>('clipboard_seq', {});
+    if (isNoteSnipSuppressed()) {
+      if (seq) clipLastSeq = seq;
+      return;
+    }
     if (seq && seq === clipLastSeq) return;
     const got = await readClipboardOnce();
     if (seq) clipLastSeq = seq;
@@ -502,6 +510,7 @@ export function initClipboard(): void {
   island?.addEventListener('mouseenter', checkSystemClipboard);
 
   listenTauri<{ path?: string }>('screenshot-added', (ev) => {
+    if (isNoteSnipSuppressed()) return;
     const raw = ev as unknown as { path?: string; payload?: { path?: string } };
     const p = raw?.path ?? raw?.payload?.path;
     if (!p) return;
@@ -519,9 +528,19 @@ export function initClipboard(): void {
 
   let clipCopySeq = 0;
   listenTauri('clipboard-copied', async () => {
+    if (isNoteSnipSuppressed()) {
+      const seq = await tryInvoke<number>('clipboard_seq', {});
+      if (seq) clipLastSeq = seq;
+      return;
+    }
     const mySeq = ++clipCopySeq;
     const got = await readClipboardWithRetry();
     if (mySeq !== clipCopySeq) return;
+    if (isNoteSnipSuppressed()) {
+      const seq = await tryInvoke<number>('clipboard_seq', {});
+      if (seq) clipLastSeq = seq;
+      return;
+    }
     const seq = await tryInvoke<number>('clipboard_seq', {});
     if (seq) clipLastSeq = seq;
     if (!got || got.kind === 'ignored') return;

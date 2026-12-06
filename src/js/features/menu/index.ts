@@ -194,6 +194,7 @@ export function switchView(viewId: string, stateClass: string, winWidth: number,
   bus.emit('view:change', viewId);
 
   if (viewId === 'view-compact') {
+    menuOpenSeq++;
     wxdCloseDeck();
     if (!appState.transferring && !appState.incomingOpen) {
       invokeTauri('wifi_backend', { on: false }).catch(() => {});
@@ -250,30 +251,56 @@ export function applyDeckMenuConfig(): void {
   }
 }
 
+let menuOpenSeq = 0;
+
+function afterOpenPaint(fn: () => void): void {
+  const seq = ++menuOpenSeq;
+  const run = () => {
+    if (seq !== menuOpenSeq || appState.currentView === 'view-compact') return;
+    fn();
+  };
+  if (typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(() => setTimeout(run, 0));
+  } else {
+    setTimeout(run, 0);
+  }
+}
+
 export function openControlMenu(): void {
   suspendInactiveFeatures();
+  const SET = loadSettings();
   const wantDeck = isDeckLayout();
   if (wantDeck) {
     applyDeckMenuConfig();
-    invokeTauri('wifi_backend', { on: true }).catch((err) => console.warn('wifi_backend err:', err));
-    invokeTauri('bt_backend', { on: true }).catch((err) => console.warn('bt_backend err:', err));
     switchView('view-control-deck', 'state-control-deck', ISLAND_WIN_W, 218);
-    if (typeof window.refreshRadios === 'function') window.refreshRadios().catch((err) => console.warn('refreshRadios err:', err));
-    if (typeof window.refreshLoad === 'function') window.refreshLoad().catch((err) => console.warn('refreshLoad err:', err));
-    if (typeof window.syncDeckStatsUI === 'function') window.syncDeckStatsUI();
+    const statsMode = SET.deckMenu?.statsMode || 'sys';
+    const hasFreshStats = Date.now() - (appState.lastLoadAt || 0) < 2500;
+    if ((statsMode !== 'sys' || hasFreshStats) && typeof window.syncDeckStatsUI === 'function') {
+      window.syncDeckStatsUI();
+    }
     syncDeckWeatherUI();
     updateTrayUI();
     updateDropTile();
     renderMediaProgress();
+    afterOpenPaint(() => {
+      invokeTauri('wifi_backend', { on: true }).catch((err) => console.warn('wifi_backend err:', err));
+      invokeTauri('bt_backend', { on: true }).catch((err) => console.warn('bt_backend err:', err));
+      if (typeof window.refreshRadios === 'function') window.refreshRadios().catch((err) => console.warn('refreshRadios err:', err));
+      refreshBtCaption();
+      if (typeof window.refreshWifiNow === 'function') void window.refreshWifiNow();
+      refreshMic();
+    });
   } else {
-    invokeTauri('wifi_backend', { on: true }).catch((err) => console.warn('wifi_backend err:', err));
-    invokeTauri('bt_backend', { on: true }).catch((err) => console.warn('bt_backend err:', err));
     renderQuickActionTiles();
     switchView('view-control', 'state-control', 316, 292);
+    afterOpenPaint(() => {
+      invokeTauri('wifi_backend', { on: true }).catch((err) => console.warn('wifi_backend err:', err));
+      invokeTauri('bt_backend', { on: true }).catch((err) => console.warn('bt_backend err:', err));
+      refreshBtCaption();
+      if (typeof window.refreshWifiNow === 'function') void window.refreshWifiNow();
+      refreshMic();
+    });
   }
-  refreshBtCaption();
-  if (typeof window.refreshWifiNow === 'function') void window.refreshWifiNow();
-  refreshMic();
 }
 
 export function openMedia(): void {

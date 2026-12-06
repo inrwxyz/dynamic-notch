@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { bus } from '../src/js/core/bus.js';
 import { appState, setAppState } from '../src/js/core/state.js';
+import {
+  LOAD_INTERVAL_COMPACT_MS,
+  LOAD_INTERVAL_DECK_MS,
+  desiredLoadIntervalMs
+} from '../src/js/core/system.js';
 import { ensureDefaults, esc, getPath, setPath } from '../src/js/settings/state.js';
 import { shouldActivateVisualizer } from '../src/js/features/equalizer/index.js';
 
@@ -79,5 +84,15 @@ describe('core bus, appState, and settings helpers', () => {
     expect(shouldActivateVisualizer({ ...base, currentView: 'view-control-deck' })).toBe(false);
     expect(shouldActivateVisualizer({ ...base, currentView: 'view-media', mediaCard: 'glass' })).toBe(false);
     expect(shouldActivateVisualizer({ ...base, currentView: 'view-media', mediaCard: 'classic' })).toBe(true);
+  });
+
+  it('polls CPU/RAM only when visible stats need it and at 1s inside Control Deck', () => {
+    expect(desiredLoadIntervalMs('view-compact', true, 'sys', false, false)).toBeNull();
+    expect(desiredLoadIntervalMs('view-compact', true, 'sys', true, false)).toBe(LOAD_INTERVAL_COMPACT_MS);
+    expect(desiredLoadIntervalMs('view-control-deck', true, 'sys', false, false)).toBe(LOAD_INTERVAL_DECK_MS);
+    expect(desiredLoadIntervalMs('view-control-deck', false, 'sys', false, false)).toBeNull();
+    expect(desiredLoadIntervalMs('view-control-deck', true, 'bt', false, false)).toBeNull();
+    expect(desiredLoadIntervalMs('view-control-deck', true, 'none', false, false)).toBeNull();
+    expect(desiredLoadIntervalMs('view-control-deck', true, 'sys', true, true)).toBeNull();
   });
 });

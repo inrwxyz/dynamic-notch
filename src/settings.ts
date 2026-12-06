@@ -214,7 +214,7 @@ function importSettings(): void {
         merge(base, data);
         save(replaceState(base));
         renderAll();
-      } catch { alert('That file is not a valid Inex Island settings file.'); }
+      } catch { alert('That file is not a valid Dynamic Notch settings file.'); }
     });
   };
   inp.click();
@@ -463,7 +463,7 @@ function initEvents(): void {
       const blob = new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `inex-island-settings-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `dynamic-notch-settings-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       return;
     }

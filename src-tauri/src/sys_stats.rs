@@ -17,7 +17,15 @@ pub struct SysStats {
 }
 
 #[cfg(target_os = "windows")]
-static CPU_PREV: std::sync::Mutex<(u64, u64)> = std::sync::Mutex::new((0, 0));
+type CpuSnapshot = (std::time::Instant, u64, u64, u32);
+
+#[cfg(target_os = "windows")]
+static CPU_PREV: std::sync::Mutex<Option<CpuSnapshot>> = std::sync::Mutex::new(None);
+
+const CPU_STALE_GAP: std::time::Duration = std::time::Duration::from_millis(2500);
+const CPU_MIN_GAP: std::time::Duration = std::time::Duration::from_millis(80);
+#[cfg(target_os = "windows")]
+const CPU_PRIME_WAIT: std::time::Duration = std::time::Duration::from_millis(160);
 
 // ---- Net speed for the "Net Speed" hover widget -------------------------------------------
 // Bytes in/out of the real (hardware) adapters that are up, from the native IP Helper API.
@@ -80,8 +88,28 @@ pub async fn get_net_speed() -> (u64, u64) {
     (0, 0)
 }
 
+pub(crate) fn compute_cpu_percent(prev_idle: u64, prev_total: u64, idle: u64, total: u64) -> u32 {
+    if prev_total == 0 || total <= prev_total {
+        return 0;
+    }
+    let dt = total - prev_total;
+    let di = idle.saturating_sub(prev_idle);
+    ((100 * dt.saturating_sub(di) + dt / 2) / dt).min(100) as u32
+}
+
+pub(crate) fn should_prime_cpu_sample(elapsed: Option<std::time::Duration>) -> bool {
+    match elapsed {
+        None => true,
+        Some(d) => d > CPU_STALE_GAP,
+    }
+}
+
+pub(crate) fn within_cpu_min_gap(elapsed: std::time::Duration) -> bool {
+    elapsed < CPU_MIN_GAP
+}
+
 #[cfg(target_os = "windows")]
-fn cpu_percent() -> u32 {
+fn read_cpu_times() -> (u64, u64) {
     use windows::Win32::Foundation::FILETIME;
     use windows::Win32::System::Threading::GetSystemTimes;
     let (mut idle, mut kernel, mut user) = (
@@ -93,16 +121,39 @@ fn cpu_percent() -> u32 {
         let _ = GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user));
     }
     let ft = |f: FILETIME| ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64;
-    let (i, total) = (ft(idle), ft(kernel) + ft(user));
-    let mut prev = CPU_PREV.lock().unwrap_or_else(|e| e.into_inner());
-    let (prev_i, prev_total) = *prev;
-    *prev = (i, total);
-    if prev_total == 0 || total <= prev_total {
-        return 0;
+    (ft(idle), ft(kernel) + ft(user))
+}
+
+#[cfg(target_os = "windows")]
+async fn sample_cpu_percent() -> u32 {
+    let prev_state = *CPU_PREV.lock().unwrap_or_else(|e| e.into_inner());
+    let elapsed = prev_state.map(|(t, _, _, _)| t.elapsed());
+
+    if let Some((_, _, _, last_pct)) = prev_state {
+        if let Some(el) = elapsed {
+            if within_cpu_min_gap(el) {
+                return last_pct;
+            }
+        }
     }
-    let dt = total - prev_total;
-    let di = i.saturating_sub(prev_i);
-    (100 * dt.saturating_sub(di) / dt) as u32
+
+    if should_prime_cpu_sample(elapsed) {
+        // Stale or first sample: take a fresh 160ms delta instead of averaging over idle minutes.
+        let (bi, bt) = read_cpu_times();
+        tokio::time::sleep(CPU_PRIME_WAIT).await;
+        let (ci, ct) = read_cpu_times();
+        let pct = compute_cpu_percent(bi, bt, ci, ct);
+        *CPU_PREV.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((std::time::Instant::now(), ci, ct, pct));
+        return pct;
+    }
+
+    let (_, pi, pt, _) = prev_state.expect("checked elapsed is Some");
+    let (ci, ct) = read_cpu_times();
+    let pct = compute_cpu_percent(pi, pt, ci, ct);
+    *CPU_PREV.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some((std::time::Instant::now(), ci, ct, pct));
+    pct
 }
 
 #[cfg(target_os = "windows")]
@@ -330,7 +381,8 @@ pub fn foreground_is_fullscreen() -> bool {
         let tn = GetWindowTextW(hwnd, &mut title_buf);
         let title = String::from_utf16_lossy(&title_buf[..tn.max(0) as usize]);
         let title_lower = title.to_lowercase();
-        if title.contains("Inex Island")
+        if title.contains("Dynamic Notch")
+            || title.contains("Inex Island")
             || title_lower.contains("snipping")
             || title_lower.contains("screen clipping")
             || title_lower.contains("snip & sketch")
@@ -359,7 +411,8 @@ pub fn foreground_is_fullscreen() -> bool {
                         || exe.ends_with("sharex.exe")
                         || exe.ends_with("lightshot.exe")
                         || exe.ends_with("flameshot.exe")
-                        || exe.ends_with("inex-island.exe")
+                        || exe.ends_with("dynamic-notch.exe")
+                    || exe.ends_with("inex-island.exe")
                     {
                         let _ = CloseHandle(h);
                         return false;
@@ -411,19 +464,21 @@ pub async fn get_sys_load() -> SysLoad {
     let (mut ram_pct, mut cpu_pct, mut gpu_pct, mut disk_pct) = (0, 0, 0, 0);
     let mut ram_used_gb = 0.0f32;
     #[cfg(target_os = "windows")]
-    unsafe {
-        use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-        let mut mem = MEMORYSTATUSEX {
-            dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
-            ..Default::default()
-        };
-        if GlobalMemoryStatusEx(&mut mem).is_ok() {
-            ram_pct = mem.dwMemoryLoad;
-            ram_used_gb = ((mem.ullTotalPhys - mem.ullAvailPhys) as f64 / 1_073_741_824.0) as f32;
+    {
+        cpu_pct = sample_cpu_percent().await;
+        unsafe {
+            use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+            let mut mem = MEMORYSTATUSEX {
+                dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+                ..Default::default()
+            };
+            if GlobalMemoryStatusEx(&mut mem).is_ok() {
+                ram_pct = mem.dwMemoryLoad;
+                ram_used_gb = ((mem.ullTotalPhys - mem.ullAvailPhys) as f64 / 1_073_741_824.0) as f32;
+            }
+            gpu_pct = gpu::percent();
+            disk_pct = disk_percent();
         }
-        cpu_pct = cpu_percent();
-        gpu_pct = gpu::percent();
-        disk_pct = disk_percent();
     }
     #[cfg(not(target_os = "windows"))]
     let _ = (&mut ram_pct, &mut cpu_pct, &mut gpu_pct, &mut disk_pct);
@@ -438,24 +493,26 @@ pub async fn get_sys_stats() -> SysStats {
     let (mut cpu_pct, mut gpu_pct, mut disk_pct, mut battery_pct, mut charging) = (0, 0, 0, -1, false);
     let mut is_fullscreen = false;
     #[cfg(target_os = "windows")]
-    unsafe {
-        use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-        let mut mem = MEMORYSTATUSEX {
-            dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
-            ..Default::default()
-        };
-        if GlobalMemoryStatusEx(&mut mem).is_ok() {
-            ram_pct = mem.dwMemoryLoad;
-            let total = mem.ullTotalPhys as f64;
-            let avail = mem.ullAvailPhys as f64;
-            ram_total_gb = (total / 1_073_741_824.0) as f32;
-            ram_used_gb = ((total - avail) / 1_073_741_824.0) as f32;
+    {
+        cpu_pct = sample_cpu_percent().await;
+        unsafe {
+            use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+            let mut mem = MEMORYSTATUSEX {
+                dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+                ..Default::default()
+            };
+            if GlobalMemoryStatusEx(&mut mem).is_ok() {
+                ram_pct = mem.dwMemoryLoad;
+                let total = mem.ullTotalPhys as f64;
+                let avail = mem.ullAvailPhys as f64;
+                ram_total_gb = (total / 1_073_741_824.0) as f32;
+                ram_used_gb = ((total - avail) / 1_073_741_824.0) as f32;
+            }
+            gpu_pct = gpu::percent();
+            disk_pct = disk_percent();
+            (battery_pct, charging) = battery_info();
+            is_fullscreen = foreground_is_fullscreen();
         }
-        cpu_pct = cpu_percent();
-        gpu_pct = gpu::percent();
-        disk_pct = disk_percent();
-        (battery_pct, charging) = battery_info();
-        is_fullscreen = foreground_is_fullscreen();
     }
 
     // Wi-Fi name + signal straight from the native WLAN API (no netsh process any more)
@@ -482,5 +539,29 @@ pub async fn get_sys_stats() -> SysStats {
         wifi_signal,
         wifi_on,
         is_fullscreen,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{compute_cpu_percent, should_prime_cpu_sample, within_cpu_min_gap};
+    use std::time::Duration;
+
+    #[test]
+    fn computes_rounded_cpu_percentage() {
+        assert_eq!(compute_cpu_percent(0, 0, 100, 200), 0);
+        assert_eq!(compute_cpu_percent(500, 1000, 500, 1000), 0);
+        assert_eq!(compute_cpu_percent(500, 1000, 750, 2000), 75);
+        assert_eq!(compute_cpu_percent(100, 1000, 100, 2000), 100);
+        assert_eq!(compute_cpu_percent(100, 1000, 1100, 2000), 0);
+    }
+
+    #[test]
+    fn primes_when_previous_sample_missing_or_stale() {
+        assert!(should_prime_cpu_sample(None));
+        assert!(should_prime_cpu_sample(Some(Duration::from_secs(6))));
+        assert!(!should_prime_cpu_sample(Some(Duration::from_millis(1000))));
+        assert!(within_cpu_min_gap(Duration::from_millis(20)));
+        assert!(!within_cpu_min_gap(Duration::from_millis(120)));
     }
 }

@@ -100,7 +100,7 @@ mod tests {
 
     #[test]
     fn allows_only_clean_http_and_https_urls() {
-        assert!(is_safe_web_url("https://github.com/inrwxyz/inex-island"));
+        assert!(is_safe_web_url("https://github.com/inrwxyz/dynamic-notch"));
         assert!(is_safe_web_url("http://127.0.0.1:49871/health"));
         assert!(!is_safe_web_url("javascript:alert(1)"));
         assert!(!is_safe_web_url("file:///C:/Windows/System32/calc.exe"));

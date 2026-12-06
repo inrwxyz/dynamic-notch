@@ -485,13 +485,16 @@ async function triggerSnip(): Promise<void> {
   if (!c) return;
   snipStartedAt = Date.now();
   appState.snipCapturing = true;
+  appState.snipSuppressUntil = snipStartedAt + 36_000;
   if (snipSafetyTimer) clearTimeout(snipSafetyTimer);
   snipSafetyTimer = setTimeout(() => {
     appState.snipCapturing = false;
+    appState.snipSuppressUntil = 0;
     snipSafetyTimer = 0;
-  }, 30_000);
+  }, 36_000);
   await invokeTauri('notes_start_snip', { id: c.id }).catch(() => {
     appState.snipCapturing = false;
+    appState.snipSuppressUntil = 0;
   });
   showDeckToast('Snip to attach…');
 }
@@ -1034,6 +1037,8 @@ export function initNotes(): void {
 
   listenTauri<{ id?: string }>('notes:snip-attached', () => {
     appState.snipCapturing = false;
+    // Keep a short grace window so in-flight clipboard/file-watcher events from this snip are ignored.
+    appState.snipSuppressUntil = Date.now() + 2500;
     if (snipSafetyTimer) {
       clearTimeout(snipSafetyTimer);
       snipSafetyTimer = 0;
@@ -1048,6 +1053,7 @@ export function initNotes(): void {
   document.getElementById('island')?.addEventListener('mouseenter', () => {
     if (appState.snipCapturing && Date.now() - snipStartedAt > 1200) {
       appState.snipCapturing = false;
+      appState.snipSuppressUntil = 0;
       if (snipSafetyTimer) {
         clearTimeout(snipSafetyTimer);
         snipSafetyTimer = 0;

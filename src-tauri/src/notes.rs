@@ -5,6 +5,8 @@
 //!   `<root>/<note_id>/meta.json`    - metadata (title, pin, color, updated_at_ms, shots)
 //!   `<root>/<note_id>/shots/<file>` - PNG/JPEG/WEBP screenshots belonging to that note
 
+use std::collections::HashSet;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -17,6 +19,7 @@ use tauri::{AppHandle, Emitter};
 static STORE_LOCK: Mutex<()> = Mutex::new(());
 static ID_SEQ: AtomicU64 = AtomicU64::new(1);
 static SNIP_WAIT_GEN: AtomicU64 = AtomicU64::new(0);
+static SNIP_SUPPRESS_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
 
 const MAX_IMAGE_BYTES: usize = 20 * 1024 * 1024;
 const COLOR_COUNT: u8 = 5;
@@ -769,11 +772,71 @@ pub fn notes_remove_shot(
     Ok(detail)
 }
 
+/// Returns true while Quick Notes snip is active or cleaning up its auto-saved file.
+pub fn is_screenshot_watch_suppressed() -> bool {
+    now_ms() < SNIP_SUPPRESS_UNTIL_MS.load(Ordering::Acquire)
+}
+
+fn snapshot_dir_names(dir: &Path) -> HashSet<OsString> {
+    let mut set = HashSet::new();
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for entry in rd.flatten() {
+            set.insert(entry.file_name());
+        }
+    }
+    set
+}
+
+fn is_screenshot_image_file(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|e| e.to_str()).map(|s| s.to_ascii_lowercase()).as_deref(),
+        Some("png" | "jpg" | "jpeg" | "webp" | "bmp")
+    )
+}
+
+pub(crate) fn cleanup_auto_saved_snips(
+    dir: &Path,
+    existing: &HashSet<OsString>,
+    snip_started_ms: u64,
+) -> usize {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut removed = 0usize;
+    for entry in rd.flatten() {
+        let name = entry.file_name();
+        if existing.contains(&name) {
+            continue;
+        }
+        let path = entry.path();
+        if !path.is_file() || !is_screenshot_image_file(&path) {
+            continue;
+        }
+        let modified_ok = std::fs::metadata(&path)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| (d.as_millis() as u64).saturating_add(2500) >= snip_started_ms)
+            .unwrap_or(true);
+        if modified_ok && std::fs::remove_file(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 #[tauri::command]
 pub fn notes_start_snip(app: AppHandle, id: String) -> Result<bool, String> {
     let safe_id = sanitize_component(&id)?;
     let seq_before = crate::clipboard::clipboard_seq();
     let gen = SNIP_WAIT_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let snip_started_ms = now_ms();
+    let shots_dir = crate::clipboard::screenshots_dir();
+    let existing_shots = shots_dir
+        .as_deref()
+        .map(snapshot_dir_names)
+        .unwrap_or_default();
+    SNIP_SUPPRESS_UNTIL_MS.store(snip_started_ms.saturating_add(36_000), Ordering::Release);
 
     crate::startup::shell_open("ms-screenclip:");
 
@@ -789,13 +852,17 @@ pub fn notes_start_snip(app: AppHandle, id: String) -> Result<bool, String> {
                 let seq = crate::clipboard::clipboard_seq();
                 if seq != last_seq {
                     last_seq = seq;
-                    // Let Windows Snipping Tool finish committing CF_DIB before reading
+                    // Let Snipping Tool finish committing CF_DIB before reading
                     std::thread::sleep(Duration::from_millis(240));
                     let bytes_opt = read_clipboard_image_bytes().or_else(|| {
                         std::thread::sleep(Duration::from_millis(180));
                         read_clipboard_image_bytes()
                     });
                     if let Some(bytes) = bytes_opt {
+                        SNIP_SUPPRESS_UNTIL_MS.store(
+                            now_ms().saturating_add(2500),
+                            Ordering::Release,
+                        );
                         let res = {
                             let _g = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
                             attach_image_bytes_in_dir(&active_notes_dir(), &safe_id, &bytes)
@@ -806,14 +873,40 @@ pub fn notes_start_snip(app: AppHandle, id: String) -> Result<bool, String> {
                                 "notes:snip-attached",
                                 serde_json::json!({ "id": detail.id }),
                             );
+                            if let Some(ref dir) = shots_dir {
+                                for wait_ms in [0u64, 350, 750] {
+                                    if wait_ms > 0 {
+                                        std::thread::sleep(Duration::from_millis(wait_ms));
+                                    }
+                                    if SNIP_WAIT_GEN.load(Ordering::SeqCst) != gen {
+                                        return;
+                                    }
+                                    let _ = cleanup_auto_saved_snips(
+                                        dir,
+                                        &existing_shots,
+                                        snip_started_ms,
+                                    );
+                                }
+                            }
+                        }
+                        if SNIP_WAIT_GEN.load(Ordering::SeqCst) == gen {
+                            SNIP_SUPPRESS_UNTIL_MS.store(0, Ordering::Release);
                         }
                         return;
                     }
                 }
                 std::thread::sleep(Duration::from_millis(220));
             }
+            if SNIP_WAIT_GEN.load(Ordering::SeqCst) == gen {
+                SNIP_SUPPRESS_UNTIL_MS.store(0, Ordering::Release);
+            }
         })
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            if SNIP_WAIT_GEN.load(Ordering::SeqCst) == gen {
+                SNIP_SUPPRESS_UNTIL_MS.store(0, Ordering::Release);
+            }
+            e.to_string()
+        })?;
 
     Ok(true)
 }
@@ -1053,5 +1146,32 @@ mod tests {
         assert!(parse_dib_layout(&make_hdr(40, 10, 10, 2, 32, 0)).is_none());
         assert!(parse_dib_layout(&make_hdr(40, 10, 10, 1, 16, 0)).is_none());
         assert!(parse_dib_layout(&make_hdr(40, 5000, 5000, 1, 32, 0)).is_none()); // ~95 MiB > 64 MiB
+    }
+
+    #[test]
+    fn cleanup_auto_saved_snips_removes_only_new_images() {
+        let dir = std::env::temp_dir().join(format!(
+            "inex_notes_snip_cleanup_{}_{}",
+            std::process::id(),
+            now_ms()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let existing_file = dir.join("old.png");
+        let note_txt = dir.join("ignore.txt");
+        std::fs::write(&existing_file, b"old").unwrap();
+        std::fs::write(&note_txt, b"text").unwrap();
+
+        let existing = snapshot_dir_names(&dir);
+        let started_ms = now_ms();
+        let dup_shot = dir.join("Screenshot 2026-12-06 145000.png");
+        std::fs::write(&dup_shot, b"dup").unwrap();
+
+        let removed = cleanup_auto_saved_snips(&dir, &existing, started_ms);
+        assert_eq!(removed, 1);
+        assert!(existing_file.exists());
+        assert!(note_txt.exists());
+        assert!(!dup_shot.exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

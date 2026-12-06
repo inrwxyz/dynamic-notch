@@ -1,5 +1,10 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, WebviewWindow};
+
+static LOW_MEM_ACTIVE: AtomicBool = AtomicBool::new(false);
+static VIEW_COMPACT: AtomicBool = AtomicBool::new(true);
+static NEAR_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 // ---- Fixed window ---------------------------------------------------------------------------------
 // The OS window is sized ONCE (big and transparent) at startup and never resized again, so it can not get
@@ -54,6 +59,7 @@ pub fn start_hit_poller(window: WebviewWindow, win_logical_w: f64) {
     };
     std::thread::spawn(move || {
         let mut ignoring: Option<bool> = None;
+        let mut was_near = false;
         loop {
             let (hw, hh) = HIT.lock().map(|g| *g).unwrap_or((316.0, 44.0));
             let hwnd = HWND(hwnd_val as *mut core::ffi::c_void);
@@ -80,6 +86,16 @@ pub fn start_hit_poller(window: WebviewWindow, win_logical_w: f64) {
                     ignoring = Some(want_ignore);
                     // a click-through window gets no more mouse events, so tell the page where the pointer is
                     let _ = window.emit("island_pointer", !want_ignore);
+                }
+            }
+            if near != was_near {
+                was_near = near;
+                NEAR_ACTIVE.store(near, Ordering::Release);
+                if near {
+                    // Pre-warm WebView2 as soon as the pointer enters the notch halo.
+                    set_webview_low_memory(&window, false);
+                } else if VIEW_COMPACT.load(Ordering::Acquire) {
+                    set_webview_low_memory(&window, true);
                 }
             }
             // fast while the cursor is around the island, relaxed (almost no CPU) everywhere else
@@ -160,8 +176,16 @@ pub fn trim_working_set() {
 #[cfg(not(target_os = "windows"))]
 pub fn trim_working_set() {}
 
+/// Returns whether idle low-memory target should be engaged for the given view/hover state.
+pub(crate) fn desired_low_memory(view_compact: bool, near: bool) -> bool {
+    view_compact && !near
+}
+
 #[cfg(target_os = "windows")]
 pub fn set_webview_low_memory(window: &WebviewWindow, low: bool) {
+    if LOW_MEM_ACTIVE.swap(low, Ordering::AcqRel) == low {
+        return;
+    }
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
         COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
@@ -186,8 +210,20 @@ pub fn set_webview_low_memory(_window: &WebviewWindow, _low: bool) {}
 
 #[tauri::command]
 pub fn set_idle_memory_mode(window: WebviewWindow, low: bool) {
-    set_webview_low_memory(&window, low);
-    if low {
-        trim_working_set();
+    VIEW_COMPACT.store(low, Ordering::Release);
+    let next_low = desired_low_memory(low, NEAR_ACTIVE.load(Ordering::Acquire));
+    set_webview_low_memory(&window, next_low);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::desired_low_memory;
+
+    #[test]
+    fn low_memory_engages_only_when_compact_and_pointer_not_near() {
+        assert!(desired_low_memory(true, false));
+        assert!(!desired_low_memory(true, true));
+        assert!(!desired_low_memory(false, false));
+        assert!(!desired_low_memory(false, true));
     }
 }

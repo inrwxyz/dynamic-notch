@@ -69,7 +69,7 @@ const PV: Record<string, () => string> = {
   type() {
     const f = FONT_CSS[getPath(S, 'appearance.fontStyle', 'mono')] || 'Inter';
     const sc = getPath(S, 'appearance.scale', 125) / 110;
-    return stage(pill(`Inex Island ${clockText()}`, '', 0, true, `font-family:${f},system-ui,sans-serif;font-size:${(12 * sc).toFixed(1)}px`));
+    return stage(pill(`Dynamic Notch ${clockText()}`, '', 0, true, `font-family:${f},system-ui,sans-serif;font-size:${(12 * sc).toFixed(1)}px`));
   },
   music() {
     const on = getPath(S, 'notch.musicMode', true), cm = getPath(S, 'notch.compactMode', true);

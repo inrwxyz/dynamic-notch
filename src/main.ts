@@ -64,7 +64,7 @@ bus.on<string>('view:change', (viewId) => {
   if (viewId === 'view-compact') {
     _idleMemTimer = setTimeout(() => {
       void invokeTauri('set_idle_memory_mode', { low: true });
-    }, 800);
+    }, 600);
   } else {
     void invokeTauri('set_idle_memory_mode', { low: false });
   }

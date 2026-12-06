@@ -215,6 +215,8 @@ export interface AppState {
   keepOpen: boolean;
   notesPinnedOpen?: boolean;
   snipCapturing?: boolean;
+  snipSuppressUntil?: number;
+  lastLoadAt?: number;
   deckSubId: string | null;
   deckTrayByDrag: boolean;
   islandSize?: IslandSize;

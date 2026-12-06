@@ -318,10 +318,10 @@ function aboutPage(): string {
     <div class="ab-hero">
       <div class="ab-logo"><img src="logo.png" alt="" /></div>
       <div class="ab-meta">
-        <div class="ab-name">Inex Island</div>
-        <div class="ab-tag">A Dynamic Island and control center for Windows</div>
+        <div class="ab-name">Dynamic Notch</div>
+        <div class="ab-tag">A Dynamic Notch and control center for Windows</div>
         <div class="ab-chips">
-          <span class="ab-chip v" id="about-ver-text">Version 1.2.2</span>
+          <span class="ab-chip v" id="about-ver-text">Version 1.2.4</span>
           <span class="ab-chip">Tauri 2</span>
           <span class="ab-chip">Rust</span>
           <span class="ab-chip">GPLv3</span>
@@ -331,13 +331,13 @@ function aboutPage(): string {
     </div>
     <div class="gp">
       <div class="rw lk" data-url="https://github.com/inrwxyz"><span class="ic" style="background:#24292f"><i class="ti ti-brand-github" aria-hidden="true"></i></span><div class="t">Developer</div><span class="val">Inexorion</span><i class="ti ti-arrow-up-right go" aria-hidden="true"></i></div>
-      <div class="rw lk" data-url="https://github.com/inrwxyz/inex-island/issues"><span class="ic" style="background:#ff9f0a"><i class="ti ti-bug" aria-hidden="true"></i></span><div class="t">Report a bug or suggest a feature</div><i class="ti ti-arrow-up-right go" aria-hidden="true"></i></div>
-      <div class="rw lk" data-url="https://github.com/inrwxyz/inex-island/releases"><span class="ic" style="background:#30b0c7"><i class="ti ti-download" aria-hidden="true"></i></span><div class="t">Releases and changelog</div><i class="ti ti-arrow-up-right go" aria-hidden="true"></i></div>
+      <div class="rw lk" data-url="https://github.com/inrwxyz/dynamic-notch/issues"><span class="ic" style="background:#ff9f0a"><i class="ti ti-bug" aria-hidden="true"></i></span><div class="t">Report a bug or suggest a feature</div><i class="ti ti-arrow-up-right go" aria-hidden="true"></i></div>
+      <div class="rw lk" data-url="https://github.com/inrwxyz/dynamic-notch/releases"><span class="ic" style="background:#30b0c7"><i class="ti ti-download" aria-hidden="true"></i></span><div class="t">Releases and changelog</div><i class="ti ti-arrow-up-right go" aria-hidden="true"></i></div>
       <div class="rw lk" data-url="https://www.gnu.org/licenses/gpl-3.0.html"><span class="ic" style="background:#8e8e93"><i class="ti ti-scale" aria-hidden="true"></i></span><div class="t">License</div><span class="val">GPL-3.0</span></div>
     </div>
     <div class="ab-spacer"></div>
     <div class="ab-note">
-      <p>Inex Island started as a small idea: give Windows the same life that the notch gives a phone. Thank you for trying it. If something breaks or you want a feature, open an issue and I will read it.</p>
+      <p>Dynamic Notch started as a small idea: give Windows the same life that the notch gives a phone. Thank you for trying it. If something breaks or you want a feature, open an issue and I will read it.</p>
       <div class="sg">Inexorion <i class="ti ti-heart" aria-hidden="true"></i></div>
     </div>
   `;

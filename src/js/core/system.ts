@@ -284,6 +284,7 @@ export async function refreshStats(): Promise<void> {
   const stats = await invokeTauri<SystemStats & { wifi_name?: string; is_fullscreen?: boolean }>('get_sys_stats');
   if (stats) {
     appState.stats = stats;
+    appState.lastLoadAt = Date.now();
     updateClocks();
     renderWidgets();
     batteryOverlays(stats);
@@ -299,20 +300,47 @@ export async function pollSystemAndMedia(): Promise<void> {
   await refreshStats();
 }
 
+export const LOAD_INTERVAL_DECK_MS = 1000;
+export const LOAD_INTERVAL_COMPACT_MS = 2000;
+
 let loadTimer: ReturnType<typeof setInterval> | null = null;
+let loadTimerMs = 0;
 let loadBusy = false;
 
-export function loadWanted(): boolean {
-  if (document.hidden) return false;
+export function desiredLoadIntervalMs(
+  currentView: string | null | undefined,
+  showDeckStats: boolean,
+  statsMode: string | undefined,
+  compactNeedsLoad: boolean,
+  docHidden: boolean
+): number | null {
+  if (docHidden) return null;
+  if (currentView === 'view-control-deck') {
+    return showDeckStats && (statsMode || 'sys') === 'sys' ? LOAD_INTERVAL_DECK_MS : null;
+  }
+  if (currentView === 'view-compact' && compactNeedsLoad) {
+    return LOAD_INTERVAL_COMPACT_MS;
+  }
+  return null;
+}
+
+function resolveDesiredLoadIntervalMs(): number | null {
   const SET = loadSettings();
-  if (appState.currentView === 'view-control-deck') return SET.deckMenu?.showStats !== false;
-  if (appState.currentView !== 'view-compact') return false;
-  const compactNeedsLoad = ['cpu', 'ram', 'cycle'].includes(SET.notch?.compactContent);
-  if (compactNeedsLoad) return true;
-  if (SET.widgets && SET.widgets.enabled === false) return false;
-  const wL = SET.widgets ? SET.widgets.left : null;
-  const wR = SET.widgets ? SET.widgets.right : null;
-  return ['ram', 'cpu', 'gpu', 'disk', 'net'].some((k) => wL === k || wR === k);
+  const compactNeedsLoad =
+    ['cpu', 'ram', 'cycle'].includes(SET.notch?.compactContent) ||
+    (SET.widgets?.enabled !== false &&
+      ['ram', 'cpu', 'gpu', 'disk', 'net'].some((k) => SET.widgets?.left === k || SET.widgets?.right === k));
+  return desiredLoadIntervalMs(
+    appState.currentView,
+    SET.deckMenu?.showStats !== false,
+    SET.deckMenu?.statsMode,
+    compactNeedsLoad,
+    document.hidden
+  );
+}
+
+export function loadWanted(): boolean {
+  return resolveDesiredLoadIntervalMs() !== null;
 }
 
 export async function refreshLoad(): Promise<void> {
@@ -320,6 +348,7 @@ export async function refreshLoad(): Promise<void> {
   if (!load) return;
   const SET = loadSettings();
   appState.stats = Object.assign(appState.stats || {}, load);
+  appState.lastLoadAt = Date.now();
   if (SET.widgets?.left === 'net' || SET.widgets?.right === 'net') {
     try {
       const n = await invokeTauri<unknown[]>('get_net_speed');
@@ -344,13 +373,18 @@ export async function loadTick(): Promise<void> {
 }
 
 export function syncLoadTimer(): void {
-  const want = loadWanted();
-  if (want && !loadTimer) {
-    loadTick();
-    loadTimer = setInterval(loadTick, 3500);
-  } else if (!want && loadTimer) {
+  const desiredMs = resolveDesiredLoadIntervalMs();
+  if (desiredMs !== null) {
+    if (!loadTimer || loadTimerMs !== desiredMs) {
+      if (loadTimer) clearInterval(loadTimer);
+      loadTimerMs = desiredMs;
+      void loadTick();
+      loadTimer = setInterval(loadTick, desiredMs);
+    }
+  } else if (loadTimer) {
     clearInterval(loadTimer);
     loadTimer = null;
+    loadTimerMs = 0;
   }
 }
 
