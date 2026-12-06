@@ -1,4 +1,4 @@
-name: 'Release Inex Island'
+name: 'Release Dynamic Notch'
 
 on:
   workflow_dispatch:
@@ -55,18 +55,19 @@ jobs:
         with:
           retryAttempts: 2
           tagName: v__VERSION__
-          releaseName: 'Inex Island v__VERSION__'
-          releaseBody: |
-            ## Inex Island v__VERSION__
+                 releaseName: 'Dynamic Notch v__VERSION__'
+       releaseBody: |
+         ## Dynamic Notch v__VERSION__
 
-            ### ✨ What's New in v__VERSION__
-            - 📝 **Quick Notes (Disk-Backed + Screenshots + Hotkey)**: Replaced the basic notepad with disk-backed notes (`note.md`, `meta.json`, per-note `shots/*.png`), Windows Snip auto-attach (`ms-screenclip:`), clipboard PNG paste (`Ctrl+V`), configurable Win32 global shortcut, inline note deletion, and a dedicated **Quick Notes** Settings tab.
-            - 🎛️ **Control Deck Layout Polish**: Promoted **Quick Notes** to the top deck bar and placed **Keep Awake** in the bottom quick row.
-            - ⏱️ **Screen Time Midnight Rollover & Cleaner Filtering**: Rolls usage cleanly at midnight while the app stays open, filters temp installers/setup executables from live tracking & history, and resolves UWP Store app icons.
-            - 🔔 **Quick Share & P2P Completion Chime + Clean Disconnect**: Added `request_safe_to_disconnect` clean shutdown handshake for Quick Share and enabled a synthesized completion chime for both sending and receiving in Quick Share & P2P Link.
-            - 🔍 **Spotlight & Weather Refinements**: Auto-enables a slim browser scrollbar when 3+ browsers are installed, unifies weather cache/coordinate sync, and removes the unused legacy Connect Settings tab.
+         ### ✨ What's New in v__VERSION__
+         - 🏷️ **Rebranded as Dynamic Notch (`inrwxyz/dynamic-notch`)**: Updated product identity, executable (`dynamic-notch.exe`), local AppData directory (`com.dynamic.notch`), updater endpoint, and Nexus IPC pipe (`\\.\pipe\DynamicNotchNexus`).
+         - ⚡ **Hover Pre-Warm & Smooth Menu Open**: Pre-warms Chromium/WebView2 when entering the 120px notch halo and keeps idle low-memory mode responsive without jitter.
+         - 📊 **Real-Time CPU & RAM Stats**: Uses a fresh 160ms baseline after idle gaps and updates Control Deck stats every 1s with zero background polling when hidden.
+         - 📝 **Duplicate-Free Quick Notes Snip**: Cleans up Snipping Tool auto-saved duplicates from `Pictures\Screenshots` and suppresses duplicate clipboard history entries.
+         - 📅 **Calendar Header Alignment**: Removed the `Today` button and aligned `‹ › <Month Year>` cleanly on the right side.
+         - 🔒 **Lock Animation Polish**: Removed the external Locker Pro named pipe while keeping Windows session lock/unlock and credential prompt animations intact.
 
-            ### 📦 Installation
-            Download `Inex Island___VERSION___x64-setup.exe` below and run the installer.
+         ### 📦 Installation
+         Download `Dynamic Notch___VERSION___x64-setup.exe` below and run the installer.
           releaseDraft: false
           prerelease: false
