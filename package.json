@@ -1,7 +1,7 @@
 {
   "name": "dynamic-notch",
   "private": false,
-  "version": "1.2.4",
+  "version": "1.2.5",
   "type": "module",
   "license": "GPL-3.0-or-later",
   "scripts": {

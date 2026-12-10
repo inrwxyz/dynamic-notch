@@ -42,6 +42,7 @@ html,body{width:100vw;height:100vh;overflow:hidden;background:transparent;
 .tb:active{cursor:grabbing}
 .tb .brand{position:absolute;left:18px;top:0;height:46px;display:flex;align-items:center;gap:8px;font-size:13px}
 .tb .brand img{width:30px;height:30px;object-fit:contain;border-radius:8px}
+.win:not([data-t="dark"]) .tb .brand img{filter:brightness(0)}
 .tb .brand b{font-weight:600}
 .tb .x{position:absolute;right:14px;top:11px;width:26px;height:24px;border-radius:7px;display:grid;place-items:center;cursor:pointer;font-size:15px;color:var(--dim);transition:background .12s,color .12s}
 .tb .x:hover{background:#ff453a;color:#fff}

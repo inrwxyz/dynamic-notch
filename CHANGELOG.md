@@ -2,6 +2,12 @@
 
 All notable changes to Dynamic Notch (formerly Inex Island) are documented in this file.
 
+## [1.2.5] - 2026-12-11
+
+### Changed
+- **Dynamic Notch Pill Icon & Brand Logo (`src-tauri/icons/*`, `src/logo.png`)**: Updated the Windows application icon, installer/tray icons, and Settings hero/titlebar logo to the transparent Dynamic Notch waveform pill mark built cleanly on top of the `v1.2.4` runtime baseline.
+- **Settings Light-Theme Logo Visibility (`src/settings.css`)**: Added `.win:not([data-t="dark"]) .tb .brand img` contrast styling (`filter:brightness(0)`) so the white pill mark renders sharply against both Light and Dark Settings titlebars.
+
 ## [1.2.4] - 2026-12-06
 
 ### Changed & Fixed

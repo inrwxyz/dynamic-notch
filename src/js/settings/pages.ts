@@ -321,7 +321,7 @@ function aboutPage(): string {
         <div class="ab-name">Dynamic Notch</div>
         <div class="ab-tag">A Dynamic Notch and control center for Windows</div>
         <div class="ab-chips">
-          <span class="ab-chip v" id="about-ver-text">Version 1.2.4</span>
+          <span class="ab-chip v" id="about-ver-text">Version 1.2.5</span>
           <span class="ab-chip">Tauri 2</span>
           <span class="ab-chip">Rust</span>
           <span class="ab-chip">GPLv3</span>

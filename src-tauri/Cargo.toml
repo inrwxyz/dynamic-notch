@@ -1,6 +1,6 @@
 [package]
 name = "dynamic-notch"
-version = "1.2.4"
+version = "1.2.5"
 description = "Dynamic Notch - Dynamic Island & Control Center for Windows"
 authors = ["Inex"]
 license = "GPL-3.0-or-later"
