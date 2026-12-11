@@ -1,10 +1,10 @@
 //! Native Windows Event Watcher for Inex Island.
 //!
-//! Replaces all polling with 100% native Windows event-driven callbacks:
-//!   1. WTSRegisterSessionNotification -> WM_WTSSESSION_CHANGE (Lock / Unlock)
-//!   2. AddClipboardFormatListener    -> WM_CLIPBOARDUPDATE   (Clipboard Copy)
-//!   3. WM_POWERBROADCAST             -> Power / Battery / Charger events
-//!   4. SetWinEventHook               -> Fullscreen (Smart Mode) & PIN/Password prompts
+//! Replaces polling with 100% native Windows event-driven callbacks:
+//!   1. AddClipboardFormatListener    -> WM_CLIPBOARDUPDATE   (Clipboard Copy)
+//!   2. WM_POWERBROADCAST             -> Power / Battery / Charger / Resume events
+//!   3. SetWinEventHook               -> Fullscreen (Smart Mode) & Credential prompts
+//!   4. EvtSubscribe (wevtapi)        -> Live WebAuthN (Passkey) & Biometric verification results
 //!   5. WM_DISPLAYCHANGE              -> Fullscreen re-check after a resolution / monitor change
 //!   6. WM_QUERYENDSESSION/ENDSESSION -> Windows shutting down / logging off
 //!   7. RegisterPowerSettingNotification -> exact battery % and AC/DC source changes
@@ -13,20 +13,13 @@
 
 #![cfg(target_os = "windows")]
 
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetWindowThreadProcessId,
 };
-
-#[link(name = "wtsapi32")]
-extern "system" {
-    fn WTSRegisterSessionNotification(hwnd: isize, flags: u32) -> i32;
-    #[allow(dead_code)]
-    fn WTSUnRegisterSessionNotification(hwnd: isize) -> i32;
-}
 
 #[link(name = "user32")]
 extern "system" {
@@ -50,6 +43,39 @@ extern "system" {
         power_setting_guid: *const windows::core::GUID,
         flags: u32,
     ) -> isize;
+    fn GetAsyncKeyState(v_key: i32) -> i16;
+    fn OpenInputDesktop(dw_flags: u32, f_inherit: i32, dw_desired_access: u32) -> isize;
+    fn CloseDesktop(h_desktop: isize) -> i32;
+    fn GetUserObjectInformationW(
+        h_obj: isize,
+        n_index: i32,
+        pv_info: *mut u8,
+        n_length: u32,
+        lpn_length_needed: *mut u32,
+    ) -> i32;
+}
+
+#[link(name = "wevtapi")]
+extern "system" {
+    fn EvtSubscribe(
+        session: isize,
+        signal_event: isize,
+        channel_path: *const u16,
+        query: *const u16,
+        bookmark: isize,
+        context: *const core::ffi::c_void,
+        callback: unsafe extern "system" fn(u32, *const core::ffi::c_void, isize) -> u32,
+        flags: u32,
+    ) -> isize;
+    fn EvtRender(
+        context: isize,
+        fragment: isize,
+        flags: u32,
+        buffer_size: u32,
+        buffer: *mut u8,
+        buffer_used: *mut u32,
+        property_count: *mut u32,
+    ) -> i32;
 }
 
 #[link(name = "comctl32")]
@@ -63,11 +89,6 @@ extern "system" {
     fn DefSubclassProc(hwnd: HWND, u_msg: u32, w_param: WPARAM, l_param: LPARAM) -> LRESULT;
 }
 
-const WM_WTSSESSION_CHANGE: u32 = 0x02B1;
-const WTS_SESSION_LOCK: usize = 0x7;
-const WTS_SESSION_UNLOCK: usize = 0x8;
-const NOTIFY_FOR_THIS_SESSION: u32 = 0;
-
 const WM_CLIPBOARDUPDATE: u32 = 0x031D;
 const WM_HOTKEY: u32 = 0x0312;
 const NOTES_HOTKEY_ID: i32 = 1;
@@ -76,7 +97,7 @@ const PBT_APMPOWERSTATUSCHANGE: usize = 0x000A;
 const PBT_APMRESUMEAUTOMATIC: usize = 0x0012;
 const PBT_APMRESUMESUSPEND: usize = 0x0007;
 
-const PBT_POWERSETTINGCHANGE: usize = 0x8013;
+const PBT_POWERSETTINGCHANGE: u32 = 0x8013;
 const DEVICE_NOTIFY_WINDOW_HANDLE: u32 = 0;
 // GUID_BATTERY_PERCENTAGE_REMAINING / GUID_ACDC_POWER_SOURCE
 const GUID_BATTERY_PERCENT: u128 = 0xa7ad8041_b45a_4cae_87a3_eecbb468a9e1;
@@ -91,31 +112,240 @@ const EVENT_SYSTEM_MOVESIZESTART: u32 = 0x000A;
 const EVENT_SYSTEM_MOVESIZEEND: u32 = 0x000B;
 const EVENT_SYSTEM_MINIMIZESTART: u32 = 0x0016;
 const EVENT_SYSTEM_MINIMIZEEND: u32 = 0x0017;
+const EVENT_OBJECT_DESTROY: u32 = 0x8001;
+const EVENT_OBJECT_HIDE: u32 = 0x8003;
 const EVENT_OBJECT_LOCATIONCHANGE: u32 = 0x800B;
 const OBJID_WINDOW: i32 = 0;
 const WINEVENT_OUTOFCONTEXT: u32 = 0;
 const WINEVENT_SKIPOWNPROCESS: u32 = 2;
+const VK_ESCAPE: i32 = 0x1B;
 
 static GLOBAL_APP: Mutex<Option<AppHandle>> = Mutex::new(None);
 static WIN_HOOK: AtomicIsize = AtomicIsize::new(0);
-// LOCATIONCHANGE hook, bound to the thread of the current foreground window only (see rehook_location)
+// Bound strictly to the current foreground window's thread (see rehook_location)
 static LOC_HOOK: AtomicIsize = AtomicIsize::new(0);
+static OBJ_HOOK: AtomicIsize = AtomicIsize::new(0);
+static EVT_SUBS: Mutex<[isize; 2]> = Mutex::new([0, 0]);
+static KIND_BIO: u8 = 0;
+static KIND_WEBAUTHN: u8 = 1;
 
 static LAST_PROMPT: AtomicBool = AtomicBool::new(false);
+static PROMPT_HWND: AtomicIsize = AtomicIsize::new(0);
+static WEBAUTHN_DEPTH: AtomicUsize = AtomicUsize::new(0);
 static LAST_FS: AtomicBool = AtomicBool::new(false);
+static LAST_FS_HWND: AtomicIsize = AtomicIsize::new(0);
+static SETTLE_PENDING: AtomicBool = AtomicBool::new(false);
 
 /// Set by WM_QUERYENDSESSION (Windows is about to shut down / log off), cleared if it is cancelled.
 pub static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
 
+/// Returns true only when the active input desktop is the unlocked interactive "Default" desktop
+/// (never Winlogon / Lock Screen).
+fn is_interactive_default_desktop() -> bool {
+    const DESKTOP_READOBJECTS: u32 = 0x0001;
+    const UOI_NAME: i32 = 2;
+    unsafe {
+        let h = OpenInputDesktop(0, 0, DESKTOP_READOBJECTS);
+        if h == 0 {
+            return false;
+        }
+        let mut buf = [0u16; 64];
+        let mut needed: u32 = 0;
+        let ok = GetUserObjectInformationW(
+            h,
+            UOI_NAME,
+            buf.as_mut_ptr().cast::<u8>(),
+            (buf.len() * 2) as u32,
+            &mut needed,
+        );
+        let _ = CloseDesktop(h);
+        if ok == 0 {
+            return false;
+        }
+        let words = (needed as usize / 2).min(buf.len());
+        let name = String::from_utf16_lossy(&buf[..words]);
+        name.trim_end_matches('\0').eq_ignore_ascii_case("Default")
+    }
+}
+
 /// Compute the fullscreen state of the foreground window and tell the UI only if it changed.
-/// Called from the WinEvent hooks and WM_DISPLAYCHANGE (no timer).
+/// Called from the WinEvent hooks and WM_DISPLAYCHANGE (no polling timer).
 fn recheck_fullscreen() {
-    let fs = crate::sys_stats::foreground_is_fullscreen();
-    if LAST_FS.swap(fs, Ordering::Relaxed) != fs {
+    let (fs, fs_hwnd) = crate::sys_stats::foreground_is_fullscreen_hwnd();
+    LAST_FS_HWND.store(if fs { fs_hwnd } else { 0 }, Ordering::Release);
+    if LAST_FS.swap(fs, Ordering::AcqRel) != fs {
         if let Ok(guard) = GLOBAL_APP.lock() {
             if let Some(ref app) = *guard {
                 let _ = app.emit("fullscreen-changed", serde_json::json!({ "is_fullscreen": fs }));
             }
+        }
+    }
+}
+
+/// Coalesced one-shot settle check (90ms, ZERO loop) so DWM window close/hide animations
+/// never leave Smart Hide stuck after a fullscreen app exits directly.
+fn schedule_fullscreen_settle() {
+    if SETTLE_PENDING
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_millis(90));
+        SETTLE_PENDING.store(false, Ordering::Release);
+        recheck_fullscreen();
+    });
+}
+
+pub(crate) fn parse_auth_event_xml(is_webauthn: bool, xml: &str) -> Option<(&'static str, &'static str)> {
+    let start = xml.find("<EventID")?;
+    let gt = xml[start..].find('>')? + start + 1;
+    let end = xml[gt..].find("</EventID>")? + gt;
+    let id: u32 = xml[gt..end].trim().parse().ok()?;
+
+    if is_webauthn {
+        match id {
+            1000 | 1003 | 1020 | 1023 => Some(("webauthn", "start")),
+            1001 | 1004 | 1021 | 1024 => Some(("webauthn", "ok")),
+            1002 | 1005 | 1022 | 1025 => {
+                let lower = xml.to_ascii_lowercase();
+                let outcome = if lower.contains("800704c7") || lower.contains("cancel") {
+                    "cancel"
+                } else {
+                    "fail"
+                };
+                Some(("webauthn", outcome))
+            }
+            _ => None,
+        }
+    } else {
+        match id {
+            1001 | 1004 => Some(("bio", "ok")),
+            1000 | 1002 | 1003 | 1005 => Some(("bio", "fail")),
+            _ => None,
+        }
+    }
+}
+
+fn dec_webauthn_depth() -> usize {
+    let mut cur = WEBAUTHN_DEPTH.load(Ordering::Acquire);
+    while cur > 0 {
+        match WEBAUTHN_DEPTH.compare_exchange_weak(
+            cur,
+            cur - 1,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        ) {
+            Ok(prev) => return prev,
+            Err(next) => cur = next,
+        }
+    }
+    0
+}
+
+unsafe extern "system" fn auth_evt_callback(
+    action: u32,
+    user_context: *const core::ffi::c_void,
+    event: isize,
+) -> u32 {
+    const EVT_SUBSCRIBE_ACTION_DELIVER: u32 = 1;
+    const EVT_RENDER_EVENT_XML: u32 = 1;
+    if action != EVT_SUBSCRIBE_ACTION_DELIVER || user_context.is_null() || event == 0 {
+        return 0;
+    }
+    let is_webauthn = *(user_context as *const u8) != 0;
+
+    let mut used: u32 = 0;
+    let mut props: u32 = 0;
+    let _ = EvtRender(0, event, EVT_RENDER_EVENT_XML, 0, std::ptr::null_mut(), &mut used, &mut props);
+    if used == 0 || used > 256 * 1024 {
+        return 0;
+    }
+    let mut buf = vec![0u16; (used as usize / 2) + 2];
+    let ok = EvtRender(
+        0,
+        event,
+        EVT_RENDER_EVENT_XML,
+        (buf.len() * 2) as u32,
+        buf.as_mut_ptr().cast::<u8>(),
+        &mut used,
+        &mut props,
+    );
+    if ok == 0 {
+        return 0;
+    }
+    let chars = (used as usize / 2).min(buf.len());
+    let xml = String::from_utf16_lossy(&buf[..chars]);
+    let Some((kind, outcome)) = parse_auth_event_xml(is_webauthn, &xml) else {
+        return 0;
+    };
+
+    if !is_interactive_default_desktop() {
+        if kind == "webauthn" && outcome != "start" {
+            dec_webauthn_depth();
+        }
+        return 0;
+    }
+
+    if kind == "webauthn" {
+        if outcome == "start" {
+            WEBAUTHN_DEPTH.fetch_add(1, Ordering::AcqRel);
+        } else {
+            let prev = dec_webauthn_depth();
+            if prev == 0 && !LAST_PROMPT.load(Ordering::Acquire) {
+                return 0;
+            }
+        }
+    } else if !LAST_PROMPT.load(Ordering::Acquire) && WEBAUTHN_DEPTH.load(Ordering::Acquire) == 0 {
+        return 0;
+    }
+
+    if let Ok(guard) = GLOBAL_APP.lock() {
+        if let Some(ref app) = *guard {
+            let _ = app.emit(
+                "native-auth-result",
+                serde_json::json!({ "kind": kind, "outcome": outcome }),
+            );
+        }
+    }
+    0
+}
+
+fn setup_auth_event_subscriptions() {
+    const EVT_SUBSCRIBE_TO_FUTURE_EVENTS: u32 = 1;
+    let bio_ch: Vec<u16> = "Microsoft-Windows-Biometrics/Operational\0".encode_utf16().collect();
+    let bio_q: Vec<u16> = "*[System[(EventID=1000 or EventID=1001 or EventID=1002 or EventID=1003 or EventID=1004 or EventID=1005)]]\0"
+        .encode_utf16()
+        .collect();
+    let web_ch: Vec<u16> = "Microsoft-Windows-WebAuthN/Operational\0".encode_utf16().collect();
+    let web_q: Vec<u16> = "*[System[(EventID=1000 or EventID=1001 or EventID=1002 or EventID=1003 or EventID=1004 or EventID=1005 or EventID=1020 or EventID=1021 or EventID=1022 or EventID=1023 or EventID=1024 or EventID=1025)]]\0"
+        .encode_utf16()
+        .collect();
+
+    unsafe {
+        let h_bio = EvtSubscribe(
+            0,
+            0,
+            bio_ch.as_ptr(),
+            bio_q.as_ptr(),
+            0,
+            (&KIND_BIO as *const u8).cast::<core::ffi::c_void>(),
+            auth_evt_callback,
+            EVT_SUBSCRIBE_TO_FUTURE_EVENTS,
+        );
+        let h_web = EvtSubscribe(
+            0,
+            0,
+            web_ch.as_ptr(),
+            web_q.as_ptr(),
+            0,
+            (&KIND_WEBAUTHN as *const u8).cast::<core::ffi::c_void>(),
+            auth_evt_callback,
+            EVT_SUBSCRIBE_TO_FUTURE_EVENTS,
+        );
+        if let Ok(mut subs) = EVT_SUBS.lock() {
+            *subs = [h_bio, h_web];
         }
     }
 }
@@ -141,16 +371,6 @@ unsafe extern "system" fn main_window_subclass(
     _ref: usize,
 ) -> LRESULT {
     match msg {
-        WM_WTSSESSION_CHANGE => {
-            if let Ok(guard) = GLOBAL_APP.lock() {
-                if let Some(ref app) = *guard {
-                    let locked = wparam.0 == WTS_SESSION_LOCK;
-                    if wparam.0 == WTS_SESSION_LOCK || wparam.0 == WTS_SESSION_UNLOCK {
-                        let _ = app.emit("session-lock-changed", serde_json::json!({ "locked": locked }));
-                    }
-                }
-            }
-        }
         WM_CLIPBOARDUPDATE => {
             if let Ok(guard) = GLOBAL_APP.lock() {
                 if let Some(ref app) = *guard {
@@ -169,7 +389,7 @@ unsafe extern "system" fn main_window_subclass(
         }
         WM_POWERBROADCAST => {
             // PBT_APMPOWERSTATUSCHANGE: coarse change; PBT_POWERSETTINGCHANGE: exact % / AC-DC source
-            if wparam.0 == PBT_APMPOWERSTATUSCHANGE || wparam.0 == PBT_POWERSETTINGCHANGE {
+            if wparam.0 == PBT_APMPOWERSTATUSCHANGE || wparam.0 == PBT_POWERSETTINGCHANGE as usize {
                 emit_power();
             } else if wparam.0 == PBT_APMRESUMEAUTOMATIC || wparam.0 == PBT_APMRESUMESUSPEND {
                 if let Ok(guard) = GLOBAL_APP.lock() {
@@ -201,13 +421,15 @@ unsafe extern "system" fn main_window_subclass(
     DefSubclassProc(hwnd, msg, wparam, lparam)
 }
 
-/// EVENT_OBJECT_LOCATIONCHANGE fires for every window / cursor movement on the whole desktop.
-/// A global hook would wake this app for all of them, so it is bound to the thread of the window
-/// that is in the foreground and moved to the next one whenever the foreground changes.
+/// Bind lightweight window hooks strictly to the thread of the current foreground window.
 unsafe fn rehook_location(hwnd: HWND) {
-    let old = LOC_HOOK.swap(0, Ordering::Relaxed);
-    if old != 0 {
-        let _ = UnhookWinEvent(old);
+    let old_loc = LOC_HOOK.swap(0, Ordering::Relaxed);
+    if old_loc != 0 {
+        let _ = UnhookWinEvent(old_loc);
+    }
+    let old_obj = OBJ_HOOK.swap(0, Ordering::Relaxed);
+    if old_obj != 0 {
+        let _ = UnhookWinEvent(old_obj);
     }
     if hwnd == HWND::default() {
         return;
@@ -217,7 +439,7 @@ unsafe fn rehook_location(hwnd: HWND) {
     if tid == 0 {
         return;
     }
-    let h = SetWinEventHook(
+    let h_loc = SetWinEventHook(
         EVENT_OBJECT_LOCATIONCHANGE,
         EVENT_OBJECT_LOCATIONCHANGE,
         0,
@@ -226,7 +448,46 @@ unsafe fn rehook_location(hwnd: HWND) {
         tid,
         WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
     );
-    LOC_HOOK.store(h, Ordering::Relaxed);
+    LOC_HOOK.store(h_loc, Ordering::Relaxed);
+
+    let h_obj = SetWinEventHook(
+        EVENT_OBJECT_DESTROY,
+        EVENT_OBJECT_HIDE,
+        0,
+        win_event_proc,
+        0,
+        tid,
+        WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+    );
+    OBJ_HOOK.store(h_obj, Ordering::Relaxed);
+}
+
+unsafe fn sync_prompt_state(candidate: HWND) {
+    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GA_ROOT};
+    let root = if candidate != HWND::default() {
+        let r = GetAncestor(candidate, GA_ROOT);
+        if r != HWND::default() { r } else { candidate }
+    } else {
+        candidate
+    };
+    let is_prompt = candidate != HWND::default()
+        && (check_is_credential_prompt(candidate) || (root != candidate && check_is_credential_prompt(root)));
+    if is_prompt {
+        PROMPT_HWND.store(root.0 as isize, Ordering::Release);
+    } else {
+        PROMPT_HWND.store(0, Ordering::Release);
+    }
+    if LAST_PROMPT.swap(is_prompt, Ordering::AcqRel) != is_prompt {
+        let canceled = !is_prompt && (GetAsyncKeyState(VK_ESCAPE) as u16 & 0x8000) != 0;
+        if let Ok(guard) = GLOBAL_APP.lock() {
+            if let Some(ref app) = *guard {
+                let _ = app.emit(
+                    "native-prompt-changed",
+                    serde_json::json!({ "active": is_prompt, "canceled": canceled }),
+                );
+            }
+        }
+    }
 }
 
 unsafe extern "system" fn win_event_proc(
@@ -238,57 +499,90 @@ unsafe extern "system" fn win_event_proc(
     _id_event_thread: u32,
     _dwms_event_time: u32,
 ) {
-    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetForegroundWindow, GA_ROOT};
+
+    if event == EVENT_OBJECT_DESTROY || event == EVENT_OBJECT_HIDE {
+        if id_object != OBJID_WINDOW {
+            return;
+        }
+        let h_val = hwnd.0 as isize;
+        let fs_target = LAST_FS_HWND.load(Ordering::Acquire);
+        if h_val == fs_target || LAST_FS.load(Ordering::Acquire) {
+            recheck_fullscreen();
+            schedule_fullscreen_settle();
+        }
+        let p_target = PROMPT_HWND.load(Ordering::Acquire);
+        if LAST_PROMPT.load(Ordering::Acquire) && (h_val == p_target || h_val != 0) {
+            let fg = GetForegroundWindow();
+            if fg == HWND::default() || fg == hwnd || !check_is_credential_prompt(fg) {
+                sync_prompt_state(if fg == hwnd { HWND::default() } else { fg });
+            }
+        }
+        return;
+    }
+
+    // Ignore EVENT_OBJECT_SHOW (between DESTROY and HIDE) or non-window objects
+    if event != EVENT_OBJECT_LOCATIONCHANGE
+        && event != EVENT_SYSTEM_FOREGROUND
+        && event != EVENT_SYSTEM_MINIMIZESTART
+        && event != EVENT_SYSTEM_MINIMIZEEND
+        && event != EVENT_SYSTEM_MOVESIZEEND
+    {
+        return;
+    }
 
     // Fullscreen / maximized state of the foreground window changed (Smart Mode).
     if event == EVENT_OBJECT_LOCATIONCHANGE {
-        // very frequent event: only windows matter
         if id_object != OBJID_WINDOW {
             return;
         }
         let fg = GetForegroundWindow();
         if fg == HWND::default() {
+            if LAST_FS.load(Ordering::Acquire) {
+                recheck_fullscreen();
+            }
             return;
         }
-        use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GA_ROOT};
         if hwnd != fg && GetAncestor(hwnd, GA_ROOT) != fg {
             return;
         }
         recheck_fullscreen();
         return;
     }
-    if event == EVENT_SYSTEM_MINIMIZESTART || event == EVENT_SYSTEM_MINIMIZEEND || event == EVENT_SYSTEM_MOVESIZEEND {
+    if event == EVENT_SYSTEM_MINIMIZESTART
+        || event == EVENT_SYSTEM_MINIMIZEEND
+        || event == EVENT_SYSTEM_MOVESIZEEND
+    {
+        let was_fs = LAST_FS.load(Ordering::Acquire);
         recheck_fullscreen();
+        if was_fs && LAST_FS.load(Ordering::Acquire) {
+            schedule_fullscreen_settle();
+        }
         return;
     }
 
-    // EVENT_SYSTEM_FOREGROUND: another window became active
+    // EVENT_SYSTEM_FOREGROUND: another window became active (or Desktop/None after close)
+    let was_fs = LAST_FS.load(Ordering::Acquire);
     rehook_location(hwnd);
     recheck_fullscreen();
+    if was_fs && (LAST_FS.load(Ordering::Acquire) || hwnd == HWND::default()) {
+        schedule_fullscreen_settle();
+    }
     crate::screentime::on_foreground(hwnd.0 as isize); // Screen Time: switch the app that is being timed
-
-    if hwnd == HWND::default() {
-        return;
-    }
-
-    if let Ok(guard) = GLOBAL_APP.lock() {
-        if let Some(ref app) = *guard {
-            // Check Credential / PIN prompt
-            let is_prompt = check_is_credential_prompt(hwnd);
-            if LAST_PROMPT.swap(is_prompt, Ordering::Relaxed) != is_prompt {
-                let _ = app.emit("native-prompt-changed", serde_json::json!({ "active": is_prompt }));
-            }
-        }
-    }
+    sync_prompt_state(hwnd);
 }
 
 unsafe fn check_is_credential_prompt(hwnd: HWND) -> bool {
     use windows::core::PWSTR;
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
     };
 
+    if hwnd == HWND::default() {
+        return false;
+    }
     let mut class_buf = [0u16; 128];
     let cn = GetClassNameW(hwnd, &mut class_buf);
     let class = String::from_utf16_lossy(&class_buf[..cn.max(0) as usize]).to_lowercase();
@@ -296,13 +590,17 @@ unsafe fn check_is_credential_prompt(hwnd: HWND) -> bool {
     let mut pid = 0u32;
     GetWindowThreadProcessId(hwnd, Some(&mut pid));
     let mut exe = String::new();
-    if let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
-        let mut buf = [0u16; 520];
-        let mut len = buf.len() as u32;
-        if QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok() {
-            exe = String::from_utf16_lossy(&buf[..len as usize]).to_lowercase();
+    if pid != 0 {
+        if let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+            let mut buf = [0u16; 520];
+            let mut len = buf.len() as u32;
+            if QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len)
+                .is_ok()
+            {
+                exe = String::from_utf16_lossy(&buf[..len as usize]).to_lowercase();
+            }
+            let _ = CloseHandle(h);
         }
-        let _ = CloseHandle(h);
     }
     exe.ends_with("credentialuibroker.exe")
         || exe.ends_with("credwiz.exe")
@@ -321,12 +619,15 @@ fn attach_main_window_subclass(app: &AppHandle) -> bool {
             let hwnd_val = raw.0 as isize;
             let hwnd = HWND(hwnd_val as _);
             unsafe {
-                let _ = WTSRegisterSessionNotification(hwnd_val, NOTIFY_FOR_THIS_SESSION);
                 let _ = AddClipboardFormatListener(hwnd_val);
                 let ok = SetWindowSubclass(hwnd, main_window_subclass, 1001, 0);
                 for g in [GUID_BATTERY_PERCENT, GUID_ACDC_SOURCE] {
                     let guid = windows::core::GUID::from_u128(g);
-                    let _ = RegisterPowerSettingNotification(hwnd_val, &guid, DEVICE_NOTIFY_WINDOW_HANDLE);
+                    let _ = RegisterPowerSettingNotification(
+                        hwnd_val,
+                        &guid,
+                        DEVICE_NOTIFY_WINDOW_HANDLE,
+                    );
                 }
                 if ok.as_bool() {
                     ATTACHED_SUBCLASS.store(true, Ordering::Relaxed);
@@ -347,7 +648,10 @@ pub fn setup_native_events(app: AppHandle) {
         *guard = Some(app.clone());
     }
 
-    LAST_FS.store(crate::sys_stats::foreground_is_fullscreen(), Ordering::Relaxed);
+    let (init_fs, init_hwnd) = crate::sys_stats::foreground_is_fullscreen_hwnd();
+    LAST_FS.store(init_fs, Ordering::Relaxed);
+    LAST_FS_HWND.store(init_hwnd, Ordering::Relaxed);
+    setup_auth_event_subscriptions();
 
     // Attach Subclass to Main Window for WTS & Clipboard messages on the UI thread
     let app_for_subclass = app.clone();
@@ -508,7 +812,7 @@ pub fn set_notes_hotkey(app: &AppHandle, spec: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_shortcut;
+    use super::{parse_auth_event_xml, parse_shortcut};
 
     #[test]
     fn parses_standard_note_shortcuts() {
@@ -525,5 +829,26 @@ mod tests {
         // Bare key without modifier is rejected for global hotkeys
         assert!(parse_shortcut("N").is_none());
         assert!(parse_shortcut("").is_none());
+    }
+
+    #[test]
+    fn parses_biometric_and_webauthn_events() {
+        let bio_ok = "<Event><System><EventID>1001</EventID></System></Event>";
+        assert_eq!(parse_auth_event_xml(false, bio_ok), Some(("bio", "ok")));
+
+        let bio_fail = "<Event><System><EventID>1002</EventID></System></Event>";
+        assert_eq!(parse_auth_event_xml(false, bio_fail), Some(("bio", "fail")));
+
+        let web_start = "<Event><System><EventID>1023</EventID></System></Event>";
+        assert_eq!(parse_auth_event_xml(true, web_start), Some(("webauthn", "start")));
+
+        let web_ok = "<Event><System><EventID>1024</EventID></System></Event>";
+        assert_eq!(parse_auth_event_xml(true, web_ok), Some(("webauthn", "ok")));
+
+        let web_cancel = "<Event><System><EventID>1025</EventID></System><EventData><Data Name='Error'>0x800704C7</Data></EventData></Event>";
+        assert_eq!(parse_auth_event_xml(true, web_cancel), Some(("webauthn", "cancel")));
+
+        let web_fail = "<Event><System><EventID>1005</EventID></System><EventData><Data Name='Error'>0x80090010</Data></EventData></Event>";
+        assert_eq!(parse_auth_event_xml(true, web_fail), Some(("webauthn", "fail")));
     }
 }

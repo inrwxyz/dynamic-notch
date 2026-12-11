@@ -169,7 +169,7 @@ export const ACTION_TILE_TITLES: Record<string, string> = {
   settings: 'Open Settings',
   alarm: 'Alarm',
   calc: 'Calculator',
-  restart: 'Restart Dynamic Notch',
+  restart: 'Restart Inex Island',
   notepad: 'Quick Notes',
   drop: 'Inex Drop'
 };

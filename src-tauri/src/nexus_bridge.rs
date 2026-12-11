@@ -1,6 +1,6 @@
 use tauri::{AppHandle, Emitter};
 
-// Named pipe `\\.\pipe\DynamicNotchNexus`: Nexus Assistant -> Dynamic Notch
+// Named pipe `\\.\pipe\InexIslandNexus`: Nexus Assistant -> Inex Island
 // Passive receiver: Nexus pushes voice lifecycle events ("wake", "thinking", "done", "fail", "cancel"; optional "level" 0..1 while listening).
 // Zero polling: uses Overlapped NamedPipe I/O with WaitForSingleObject.
 //
@@ -14,9 +14,9 @@ use tauri::{AppHandle, Emitter};
 #[cfg(target_os = "windows")]
 pub fn start(app: AppHandle) {
     std::thread::Builder::new()
-        .name("DynamicNotchNexusBridge".to_string())
+        .name("InexNexusBridge".to_string())
         .spawn(move || run(app))
-        .expect("Failed to spawn DynamicNotchNexusBridge thread");
+        .expect("Failed to spawn InexNexusBridge thread");
 }
 
 #[cfg(target_os = "windows")]
@@ -95,7 +95,7 @@ fn run(app: AppHandle) {
     const MAX_HANDLERS: usize = 16;
     const READ_DEADLINE_MS: u64 = 2000;
 
-    let pipe_name = w!(r"\\.\pipe\DynamicNotchNexus");
+    let pipe_name = w!(r"\\.\pipe\InexIslandNexus");
     let active = Arc::new(AtomicUsize::new(0));
     let mut first_instance = true;
 

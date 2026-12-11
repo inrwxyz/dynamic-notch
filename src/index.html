@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="dark" />
-  <title>Dynamic Notch</title>
+  <title>Inex Island</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Lexend:wght@400;500;600;700&family=Montserrat:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&family=Poppins:wght@400;500;600;700&family=Raleway:wght@400;500;600;700&family=Doto:wght@400;800&family=Space+Mono:wght@400;700&family=Space+Grotesk:wght@500;600;700&family=Syne:wght@500;600;700&display=swap" rel="stylesheet">
@@ -587,20 +587,21 @@
       </div>
 
       <div class="p2p-body" id="p2p-body">
-        <div class="p2p-top-actions">
-          <div id="code-display-box" class="qr-slot" tabindex="0" title="Click the QR to copy it. Paste (Ctrl+V) or drop your friend’s QR here.">
-            <canvas id="p2p-qr-canvas" class="qr-canvas hidden"></canvas>
-            <div id="p2p-slot-idle" class="qr-slot-idle">
-              <button id="btn-gen-code" class="gen-code-btn">Generate</button>
-              <span class="qr-slot-hint">or paste / drop<br>friend’s QR</span>
-            </div>
-            <div class="qr-scan-line"></div>
-            <div id="p2p-qr-toast" class="qr-slot-toast">Copied ✓</div>
+        <div class="p2p-top-actions" id="p2p-top-actions">
+          <button id="btn-gen-code" class="gen-code-btn" type="button">Generate</button>
+          <div id="code-display-box" class="p2p-code-box hidden" tabindex="0" title="Click to copy full code">
+            <span id="p2p-code-text" class="p2p-code-text"></span>
+            <svg class="p2p-copy-ico" viewBox="0 0 24 24" width="11" height="11" stroke="currentColor" stroke-width="2.1" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <div id="p2p-copy-toast" class="p2p-copy-toast">Copied ✓</div>
+          </div>
+          <div id="p2p-input-row" class="p2p-input-row">
+            <input id="p2p-code-input" class="p2p-code-input" type="text" placeholder="Code…" autocomplete="off" spellcheck="false" />
+            <button id="btn-p2p-paste" class="pair-btn p2p-pair-btn" type="button" title="Paste or connect">Paste</button>
           </div>
         </div>
 
         <div id="p2p-peers-list" class="smooth-scroll-list">
-          <div class="empty-hint">Generate a code, or paste a code from your friend.</div>
+          <div class="empty-hint">Generate a code, or paste a friend’s code.</div>
         </div>
       </div>
     </div>
@@ -637,7 +638,7 @@
           <!-- One slim line: who we are + open Downloads -->
           <div class="qs-status-line">
             <span class="dot pulse"></span>
-            <span class="qs-status-text">Visible as <b id="qs-my-name">Dynamic Notch PC</b></span>
+            <span class="qs-status-text">Visible as <b id="qs-my-name">Inex Island PC</b></span>
             <button id="btn-qs-open-downloads" class="qs-mini-ico" title="Saved to Downloads (click to open)">
               <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
             </button>
@@ -923,8 +924,6 @@
 
   </div>
 
-  <script src="qrcode.js"></script>
-  <script src="p2p-codec.js"></script>
   <script type="module" src="main.ts"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-name: 'Release Dynamic Notch'
+name: 'Release Inex Island'
 
 on:
   workflow_dispatch:
@@ -55,19 +55,18 @@ jobs:
         with:
           retryAttempts: 2
           tagName: v__VERSION__
-          releaseName: 'Dynamic Notch v__VERSION__'
+          releaseName: 'Inex Island v__VERSION__'
           releaseBody: |
-            ## Dynamic Notch v__VERSION__
+            ## Inex Island v__VERSION__
 
             ### ✨ What's New in v__VERSION__
-            - 🏷️ **Rebranded as Dynamic Notch (`inrwxyz/dynamic-notch`)**: Updated product identity, executable (`dynamic-notch.exe`), local AppData directory (`com.dynamic.notch`), updater endpoint, and Nexus IPC pipe (`\\.\pipe\DynamicNotchNexus`).
-            - ⚡ **Hover Pre-Warm & Smooth Menu Open**: Pre-warms Chromium/WebView2 when entering the 120px notch halo and keeps idle low-memory mode responsive without jitter.
-            - 📊 **Real-Time CPU & RAM Stats**: Uses a fresh 160ms baseline after idle gaps and updates Control Deck stats every 1s with zero background polling when hidden.
-            - 📝 **Duplicate-Free Quick Notes Snip**: Cleans up Snipping Tool auto-saved duplicates from `Pictures\Screenshots` and suppresses duplicate clipboard history entries.
-            - 📅 **Calendar Header Alignment**: Removed the `Today` button and aligned `‹ › <Month Year>` cleanly on the right side.
-            - 🔒 **Lock Animation Polish**: Removed the external Locker Pro named pipe while keeping Windows session lock/unlock and credential prompt animations intact.
+            - 🏝️ **Restored Inex Island Brand & Iconography (`inrwxyz/inex-island`)**: Restored the `Inex Island` product identity, executable (`inex-island.exe`), AppData folder (`com.inex.island`), updater endpoint, Nexus pipe (`\\.\pipe\InexIslandNexus`), and rounded black waveform pill logo.
+            - ⚡ **Low-Memory WebView2 & Default CPU Pill**: Eliminated solid-color Control Deck compositor blur bloat and tightened hover pre-warm + idle working-set trimming so WebView2 memory stays lean (~150 MB peak, rapid drop on collapse), with left compact widget defaulting to **CPU**.
+            - 🔗 **P2P Link Compact Text Codes (`IX...`)**: Replaced QR code generation and scanning with single-token Base62 invite/reply codes, one-click copy, and a paste/pair input box (with backward support for `DN...` and legacy `ISL-` codes).
+            - 🔐 **In-Session Passkey & Windows Hello HUD**: Live scanning HUD driven by `wevtapi` `EvtSubscribe` push listeners with green checkmarks on success, red crosses on cancellation/failure, and lock-screen animation removed.
+            - 🎯 **Instant Smart Hide Recovery**: Added `EVENT_OBJECT_HIDE` / `EVENT_OBJECT_DESTROY` window hooks and cloaked/minimized visibility checks so the notch returns immediately when closing a fullscreen app.
 
             ### 📦 Installation
-            Download `Dynamic Notch___VERSION___x64-setup.exe` below and run the installer.
+            Download `Inex Island___VERSION___x64-setup.exe` below and run the installer.
           releaseDraft: false
           prerelease: false

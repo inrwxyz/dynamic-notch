@@ -392,7 +392,7 @@ body {
   box-shadow: none;
 }
 
-/* MENU STYLE 2: Color Mode */
+/* MENU STYLE 2: Color Mode (solid color background: skip expensive desktop blur compositing) */
 .island[data-menu="color"].state-control,
 .island[data-menu="color"].state-tray,
 .island[data-menu="color"].state-sub,
@@ -400,7 +400,7 @@ body {
 .island[data-menu="color"].state-drop {
   background: var(--menu-bg);
   color: var(--menu-fg);
-  backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: none;
 }
 
 .view {

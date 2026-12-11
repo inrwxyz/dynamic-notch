@@ -1005,38 +1005,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
-name = "dynamic-notch"
-version = "1.2.5"
-dependencies = [
- "aes",
- "base64 0.22.1",
- "cbc",
- "hkdf",
- "hmac",
- "mdns-sd",
- "p256",
- "prost",
- "prost-build",
- "protoc-bin-vendored",
- "rand 0.8.8",
- "rfd",
- "rustfft",
- "serde",
- "serde_json",
- "sha2",
- "socket2 0.5.10",
- "tauri",
- "tauri-build",
- "tauri-plugin-updater",
- "tokio",
- "webview2-com",
- "windows 0.58.0",
- "windows-core 0.58.0",
- "windows-core 0.62.2",
- "wmi",
-]
-
-[[package]]
 name = "ecdsa"
 version = "0.16.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2042,6 +2010,38 @@ dependencies = [
  "hashbrown 0.17.1",
  "serde",
  "serde_core",
+]
+
+[[package]]
+name = "inex-island"
+version = "1.2.6"
+dependencies = [
+ "aes",
+ "base64 0.22.1",
+ "cbc",
+ "hkdf",
+ "hmac",
+ "mdns-sd",
+ "p256",
+ "prost",
+ "prost-build",
+ "protoc-bin-vendored",
+ "rand 0.8.8",
+ "rfd",
+ "rustfft",
+ "serde",
+ "serde_json",
+ "sha2",
+ "socket2 0.5.10",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-updater",
+ "tokio",
+ "webview2-com",
+ "windows 0.58.0",
+ "windows-core 0.58.0",
+ "windows-core 0.62.2",
+ "wmi",
 ]
 
 [[package]]

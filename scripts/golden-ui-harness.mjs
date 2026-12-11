@@ -99,7 +99,7 @@ function installTauriMockScript(settingsOverride = null) {
       {
         id: 'n_1',
         title: 'Launch checklist',
-        text: 'Ship Dynamic Notch 1.2\n- verify Quick Notes disk path\n- Ctrl+V screenshot paste automatically saves inside note folder',
+        text: 'Ship Inex Island 1.2\n- verify Quick Notes disk path\n- Ctrl+V screenshot paste automatically saves inside note folder',
         pin: true,
         color: 0,
         updated_at_ms: FIXED_MS - 30 * 60 * 1000,
@@ -191,7 +191,7 @@ function installTauriMockScript(settingsOverride = null) {
             case 'notes_get_shot':
               return MOCK_SHOT_1;
             case 'notes_get_config':
-              return { dir: 'C:\\Users\\Demo\\AppData\\Local\\com.dynamic.notch\\notes', default_dir: 'C:\\Users\\Demo\\AppData\\Local\\com.dynamic.notch\\notes', shortcut: 'Ctrl+Alt+N' };
+              return { dir: 'C:\\Users\\Demo\\AppData\\Local\\com.inex.island\\notes', default_dir: 'C:\\Users\\Demo\\AppData\\Local\\com.inex.island\\notes', shortcut: 'Ctrl+Alt+N' };
             case 'notes_save': {
               const target = MOCK_NOTES.find((n) => n.id === args?.id);
               if (target) {

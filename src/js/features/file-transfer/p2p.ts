@@ -8,6 +8,14 @@ import { updateCompactStateClasses } from '../../core/views.js';
 import { updateTimerChip } from '../timer/index.js';
 import { updateDropTile, updateDropRailBadge } from './rail.js';
 import { dropActive } from './quick-share.js';
+import {
+  parseSdp,
+  toSdp,
+  randomCode,
+  nowMinutes,
+  encode,
+  decode,
+} from './p2p-codec.js';
 import type { TrayFileItem } from '../../../types/models.js';
 
 export type DirectPhase = 'standby' | 'generating' | 'offer-ready' | 'joining' | 'reply-ready' | 'connecting' | 'connected';
@@ -87,15 +95,6 @@ interface XferStatsState {
   timer: ReturnType<typeof setInterval> | null;
 }
 
-interface CodecApi {
-  parseSdp: (sdp: string) => unknown;
-  toSdp: (info: unknown, kind: 'offer' | 'answer') => string;
-  randomCode: () => string;
-  nowMinutes: () => number;
-  encode: (payload: Record<string, unknown>) => string;
-  decode: (code: string) => { type: string; code: string; minutes: number; info: unknown };
-}
-
 export const CODE_TTL_MS = 3 * 60 * 1000; // 3 minutes validity
 export const RTC_CONFIG: RTCConfiguration = {
   iceServers: [
@@ -109,7 +108,6 @@ export const READ_BLOCK = 4 * 1024 * 1024;
 export const HIGH_WATER = 4 * 1024 * 1024;
 export const LOW_WATER = 1024 * 1024;
 export const FLUSH_BYTES = 4 * 1024 * 1024;
-export const P2P_IMG_EXT = /\.(png|jpe?g|webp|bmp|gif)$/i;
 
 export const rtcPeers = new Map<string, RtcPeerEntry>();
 export const myPeerId = 'PC-' + Math.floor(10000 + Math.random() * 89999);
@@ -123,7 +121,6 @@ export let directJoinSession: JoinSession | null = null;
 export let directTimer: ReturnType<typeof setTimeout> | null = null;
 export let directTick: ReturnType<typeof setInterval> | null = null;
 export let directGenSeq = 0;
-export let p2pScanning = false;
 export let directUi: DirectUiState = { phase: 'standby' };
 
 const ESC_P2P_MAP: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
@@ -225,11 +222,11 @@ export function directPhaseLabel(): string {
 export function p2pHintText(): string {
   switch (directUi.phase) {
     case 'generating': return 'Creating code\u2026';
-    case 'offer-ready': return 'Click QR to copy, then paste reply.';
-    case 'joining': return 'Joining\u2026';
-    case 'reply-ready': return directUi.replyCopied ? 'Reply copied. Send it back.' : 'Click QR to copy reply, send back.';
+    case 'offer-ready': return 'Copy code, then paste friend\u2019s reply.';
+    case 'joining': return 'Checking code\u2026';
+    case 'reply-ready': return directUi.replyCopied ? 'Reply copied. Send it back.' : 'Click code to copy reply.';
     case 'connecting': return 'Connecting\u2026';
-    default: return 'Generate or paste a QR.';
+    default: return 'Click Generate, or paste a friend\u2019s code.';
   }
 }
 
@@ -240,178 +237,62 @@ export function updateDirectCountdown(): void {
   el.textContent = `${Math.floor(rem / 60)}:${String(rem % 60).padStart(2, '0')}`;
 }
 
-export function drawP2PQr(canvas: HTMLCanvasElement, text: string): void {
-  const t = String(text).toUpperCase();
-  const qrFactory = (window.qrcode || window.QRCode) as unknown as ((n: number, lvl: string) => {
-    addData: (data: string, mode?: string) => void;
-    make: () => void;
-    getModuleCount: () => number;
-    isDark: (r: number, c: number) => boolean;
-  }) | undefined;
-  if (!qrFactory) return;
-  let qr: ReturnType<typeof qrFactory>;
-  try {
-    qr = qrFactory(0, 'L');
-    qr.addData(t, 'Alphanumeric');
-    qr.make();
-  } catch {
-    qr = qrFactory(0, 'L');
-    qr.addData(t, 'Byte');
-    qr.make();
-  }
-  const n = qr.getModuleCount();
-  const quiet = 4;
-  const px = 10;
-  const size = (n + quiet * 2) * px;
-  canvas.width = size;
-  canvas.height = size;
-  const g = canvas.getContext('2d');
-  if (!g) return;
-  g.fillStyle = '#fff';
-  g.fillRect(0, 0, size, size);
-  g.fillStyle = '#000';
-  for (let r = 0; r < n; r++) {
-    for (let c = 0; c < n; c++) {
-      if (qr.isDark(r, c)) g.fillRect((c + quiet) * px, (r + quiet) * px, px, px);
-    }
-  }
-}
-
 const copySlotTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
 
-export async function copyP2PQr(fallbackCode = ''): Promise<boolean> {
-  const slot = document.getElementById('code-display-box');
-  const cv = document.getElementById('p2p-qr-canvas') as HTMLCanvasElement | null;
-  if (!slot || !cv || cv.classList.contains('hidden')) return false;
-  let copiedKind = '';
+export function triggerP2PCheckSweep(): void {
+  const row = document.getElementById('p2p-input-row');
+  if (!row) return;
+  row.classList.remove('checking');
+  void row.offsetWidth;
+  row.classList.add('checking');
+}
+
+export async function copyP2PCode(code: string): Promise<boolean> {
+  const text = String(code || '').trim();
+  if (!text) return false;
+  let copied = false;
   try {
-    const blob = await new Promise<Blob | null>((res) => cv.toBlob(res, 'image/png'));
-    if (blob && window.ClipboardItem && navigator.clipboard?.write) {
-      await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]);
-      copiedKind = 'image';
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      copied = true;
     }
   } catch {
-    copiedKind = '';
+    copied = false;
   }
-  if (!copiedKind) {
+  if (!copied) {
     try {
-      const g = cv.getContext('2d', { willReadFrequently: true });
-      const img = g && g.getImageData(0, 0, cv.width, cv.height);
-      if (img && img.data) {
-        const ok = await invokeRaw('set_clipboard_image', new Uint8Array(img.data.buffer), {
-          'x-width': String(cv.width),
-          'x-height': String(cv.height)
-        });
-        if (ok) copiedKind = 'image';
-      }
+      copied = !!(await invokeTauri<boolean>('set_clipboard_text', { text }));
     } catch {
-      copiedKind = '';
+      copied = false;
     }
   }
-  if (!copiedKind && fallbackCode) {
-    try {
-      const ok = await invokeTauri('set_clipboard_text', { text: String(fallbackCode) });
-      if (ok) copiedKind = 'text';
-    } catch {
-      copiedKind = '';
-    }
+  if (!copied) return false;
+
+  const slot = document.getElementById('code-display-box');
+  const toast = document.getElementById('p2p-copy-toast');
+  if (toast) toast.textContent = 'Copied \u2713';
+  if (slot) {
+    slot.classList.add('copied');
+    const prevT = copySlotTimers.get(slot);
+    if (prevT) clearTimeout(prevT);
+    copySlotTimers.set(slot, setTimeout(() => slot.classList.remove('copied'), 1200));
   }
-  if (!copiedKind) return false;
-  const toast = document.getElementById('p2p-qr-toast');
-  if (toast) toast.textContent = copiedKind === 'text' ? 'Code copied \u2713' : 'Copied \u2713';
-  slot.classList.add('copied');
-  const prevT = copySlotTimers.get(slot);
-  if (prevT) clearTimeout(prevT);
-  copySlotTimers.set(slot, setTimeout(() => slot.classList.remove('copied'), 1200));
   return true;
 }
 
-let jsQrLoading: Promise<void> | null = null;
-export function loadJsQr(): Promise<void> {
-  if (typeof window.jsQR === 'function') return Promise.resolve();
-  if (!jsQrLoading) {
-    jsQrLoading = new Promise((resolve, reject) => {
-      const el = document.createElement('script');
-      el.src = 'jsqr.js';
-      el.onload = () => resolve();
-      el.onerror = () => {
-        jsQrLoading = null;
-        el.remove();
-        reject(new Error('QR reader missing (run npm install)'));
-      };
-      document.head.appendChild(el);
-    });
-  }
-  return jsQrLoading;
-}
-
-export async function decodeP2PImage(blob: Blob): Promise<string | null> {
-  await loadJsQr();
-  const bmp = await window.createImageBitmap(blob);
-  const cv = document.createElement('canvas');
-  const g = cv.getContext('2d', { willReadFrequently: true });
-  if (!g || !window.jsQR) {
-    try { bmp.close(); } catch { /* ignore */ }
-    return null;
-  }
-  const base = Math.min(1, 1000 / Math.max(bmp.width, bmp.height));
-  for (const k of [1, 0.6, 0.4]) {
-    const w = Math.max(60, Math.round(bmp.width * base * k));
-    const h = Math.max(60, Math.round(bmp.height * base * k));
-    cv.width = w;
-    cv.height = h;
-    g.fillStyle = '#fff';
-    g.fillRect(0, 0, w, h);
-    g.drawImage(bmp, 0, 0, w, h);
-    const hit = window.jsQR(g.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'attemptBoth' });
-    if (hit && hit.data) {
-      try { bmp.close(); } catch { /* ignore */ }
-      return hit.data;
-    }
-  }
-  try { bmp.close(); } catch { /* ignore */ }
-  return null;
-}
-
-export function setP2PScanning(v: boolean): void {
-  p2pScanning = v;
-  renderP2PView();
-}
-
-export async function handleP2PImage(blob: Blob | null | undefined): Promise<void> {
-  const ph = directUi.phase;
-  if (!blob || p2pScanning || ph === 'generating' || ph === 'joining' || ph === 'connecting' || appState.peers.length > 0) return;
-  setP2PScanning(true);
-  let text: string | null = null;
-  let err: unknown = null;
-  const minShow = directSleep(600);
+export async function readP2PClipboardText(): Promise<string> {
   try {
-    text = await decodeP2PImage(blob);
-  } catch (e) {
-    err = e;
-  }
-  await minShow;
-  setP2PScanning(false);
-  if (err) {
-    showP2PToast('lock', (err as Error)?.message || 'Could not read the image', 2600);
-    return;
-  }
-  if (!text) {
-    showP2PToast('lock', 'No QR found in that image', 2200);
-    return;
-  }
-  handleDirectCodeInput(text);
-}
-
-export async function handleP2PPath(path: string): Promise<void> {
-  try {
-    const buf = await invokeTauri<ArrayBuffer | Uint8Array | number[] | null>('read_image_file', { path });
-    if (buf) {
-      const part = buf instanceof ArrayBuffer ? buf : new Uint8Array(buf);
-      await handleP2PImage(new Blob([part]));
+    if (navigator.clipboard?.readText) {
+      const t = (await navigator.clipboard.readText()).trim();
+      if (t) return t;
     }
   } catch {
-    showP2PToast('lock', 'Could not read that file', 2200);
+    // Fallback to native Win32 clipboard command
+  }
+  try {
+    return String((await invokeTauri<string>('get_clipboard_text')) || '').trim();
+  } catch {
+    return '';
   }
 }
 
@@ -420,25 +301,17 @@ export function p2pViewActive(): boolean {
   return !!(v && v.classList.contains('active'));
 }
 
-export function p2pNativeDrop(p: { type: string; paths?: string[] } | null | undefined): boolean {
-  if (!p2pViewActive() || !p) return false;
-  const slot = document.getElementById('code-display-box');
-  if (p.type === 'enter' || p.type === 'over') {
-    slot?.classList.add('drop-over');
-    return true;
-  }
-  if (p.type === 'leave') {
-    slot?.classList.remove('drop-over');
-    return true;
-  }
-  if (p.type === 'drop') {
-    slot?.classList.remove('drop-over');
-    const img = (p.paths || []).find((x) => P2P_IMG_EXT.test(x));
-    if (img) void handleP2PPath(img);
-    else showP2PToast('lock', 'Drop a QR image here', 2000);
-    return true;
-  }
+export function p2pNativeDrop(_p: { type: string; paths?: string[] } | null | undefined): boolean {
   return false;
+}
+
+export function syncP2PInputButton(): void {
+  const input = document.getElementById('p2p-code-input') as HTMLInputElement | null;
+  const btn = document.getElementById('btn-p2p-paste');
+  if (!btn || !input) return;
+  const hasText = input.value.trim().length > 0;
+  btn.textContent = hasText ? 'Pair' : 'Paste';
+  btn.title = hasText ? 'Connect with pasted code' : 'Paste & connect from clipboard';
 }
 
 export function renderP2PView(): void {
@@ -451,23 +324,34 @@ export function renderP2PView(): void {
   const replying = !connected && ph === 'reply-ready';
 
   const slot = get('code-display-box');
-  const cv = get('p2p-qr-canvas') as HTMLCanvasElement | null;
-  const idle = get('p2p-slot-idle');
+  const codeTextEl = get('p2p-code-text');
+  const inputRow = get('p2p-input-row');
+  const topActions = get('p2p-top-actions');
   const code = hosting ? (directUi.code || '') : (replying ? (directUi.replyCode || '') : '');
-  if (slot) {
-    slot.classList.toggle('hidden', connected || ph === 'connecting');
-    slot.classList.toggle('has-qr', !!code);
-    slot.classList.toggle('scanning', p2pScanning || ph === 'joining');
+
+  if (topActions) {
+    topActions.classList.toggle('hidden', connected || ph === 'connecting');
   }
-  if (cv) cv.classList.toggle('hidden', !code);
-  if (idle) idle.classList.toggle('hidden', !!code);
+  if (slot) {
+    slot.classList.toggle('hidden', !code);
+    slot.classList.toggle('has-code', !!code);
+    slot.title = code ? `${hosting ? 'Invite' : 'Reply'} code \u2014 click to copy` : 'Click to copy full code';
+  }
+  if (codeTextEl) {
+    codeTextEl.textContent = code;
+  }
   gen.classList.toggle('hidden', !(ph === 'standby' || ph === 'generating'));
   gen.classList.toggle('busy', ph === 'generating');
-  gen.textContent = ph === 'generating' ? 'Generating\u2026' : 'Generate';
-  if (slot && cv && code) {
+  gen.textContent = ph === 'generating' ? 'Creating\u2026' : 'Generate';
+
+  if (inputRow) {
+    inputRow.classList.toggle('hidden', connected || ph === 'connecting');
+  }
+  syncP2PInputButton();
+
+  if (slot && code) {
     if (slot.dataset.shown !== code) {
       slot.dataset.shown = code;
-      drawP2PQr(cv, code);
       slot.classList.remove('pop');
       void slot.offsetWidth;
       slot.classList.add('pop');
@@ -548,24 +432,23 @@ export async function handleDirectGenOffer(): Promise<void> {
   setDirectState({ phase: 'generating' });
   let pc: RTCPeerConnection | null = null;
   try {
-    const C = window.inexIslandCodec as unknown as CodecApi | undefined;
-    if (!C) throw new Error('P2P codec not loaded.');
     pc = new window.RTCPeerConnection(RTC_CONFIG);
     const dc = pc.createDataChannel('inex-p2p', { ordered: true });
     await pc.setLocalDescription(await pc.createOffer());
-    await Promise.all([waitCandidatesGathered(pc, 4500), directSleep(450)]);
+    await Promise.all([waitCandidatesGathered(pc, 4500), directSleep(320)]);
     if (tok !== directGenSeq) {
       try { pc.close(); } catch (err) { console.warn('P2P pc close error:', err); }
       return;
     }
 
-    const info = C.parseSdp(pc.localDescription!.sdp);
-    const sid = C.randomCode();
-    const code = C.encode({ type: 'offer', code: sid, minutes: C.nowMinutes(), info });
+    const info = parseSdp(pc.localDescription!.sdp);
+    const sid = randomCode();
+    const code = encode({ type: 'offer', code: sid, minutes: nowMinutes(), info });
     const expiresAt = Date.now() + CODE_TTL_MS;
     directHostSession = { pc, dc, sid, code, expiresAt };
     armDirectExpiry(expiresAt);
     setDirectState({ phase: 'offer-ready', code, expiresAt });
+    void copyP2PCode(code);
   } catch (err) {
     try { if (pc) pc.close(); } catch (e) { console.warn('P2P pc close err:', e); }
     if (tok === directGenSeq) {
@@ -582,35 +465,35 @@ export async function handleDirectJoinOffer(hostCode: string): Promise<void> {
   setDirectState({ phase: 'joining' });
   let pc: RTCPeerConnection | null = null;
   try {
-    const C = window.inexIslandCodec as unknown as CodecApi | undefined;
-    if (!C) throw new Error('P2P codec not loaded.');
-    const dec = C.decode(hostCode);
+    const dec = decode(hostCode);
     if (dec.type !== 'offer') throw new Error('This is not a host code.');
-    if (C.nowMinutes() - dec.minutes > Math.ceil(CODE_TTL_MS / 60000)) throw new Error('Code expired. Ask for a new one.');
+    if (dec.minutes !== null && nowMinutes() - dec.minutes > Math.ceil(CODE_TTL_MS / 60000)) {
+      throw new Error('Code expired. Ask for a new one.');
+    }
 
     const capturedPc = new window.RTCPeerConnection(RTC_CONFIG);
     pc = capturedPc;
     capturedPc.ondatachannel = (e) => registerDirectPeer(capturedPc, e.channel, 'Direct Host');
-    await capturedPc.setRemoteDescription(new window.RTCSessionDescription({ type: 'offer', sdp: C.toSdp(dec.info, 'offer') }));
+    await capturedPc.setRemoteDescription(new window.RTCSessionDescription({ type: 'offer', sdp: toSdp(dec.info, 'offer') }));
     await capturedPc.setLocalDescription(await capturedPc.createAnswer());
-    await Promise.all([waitCandidatesGathered(capturedPc, 4500), directSleep(450)]);
+    await Promise.all([waitCandidatesGathered(capturedPc, 4500), directSleep(320)]);
     if (tok !== directGenSeq) {
       try { capturedPc.close(); } catch (err) { console.warn('P2P pc close error:', err); }
       return;
     }
 
-    const replyCode = C.encode({ type: 'answer', code: dec.code, info: C.parseSdp(capturedPc.localDescription!.sdp) });
+    const replyCode = encode({ type: 'answer', code: dec.code, info: parseSdp(capturedPc.localDescription!.sdp) });
     const expiresAt = Date.now() + CODE_TTL_MS;
     directJoinSession = { pc: capturedPc, replyCode, expiresAt };
     armDirectExpiry(expiresAt);
     setDirectState({ phase: 'reply-ready', replyCode, expiresAt, replyCopied: false });
-    await directSleep(60);
-    const copied = await copyP2PQr(replyCode);
+    await directSleep(40);
+    const copied = await copyP2PCode(replyCode);
     if (directUi.phase === 'reply-ready' && directUi.replyCode === replyCode) {
       setDirectState({ phase: 'reply-ready', replyCode, expiresAt, replyCopied: !!copied });
     }
-    if (copied) showP2PToast('done', 'Reply QR copied', 1600);
-    else showP2PToast('info', 'Click QR to copy reply', 2200);
+    if (copied) showP2PToast('done', 'Reply code copied', 1600);
+    else showP2PToast('info', 'Click code to copy reply', 2200);
   } catch (err) {
     try { if (pc) pc.close(); } catch (e) { console.warn('P2P pc close err:', e); }
     if (tok === directGenSeq) {
@@ -626,11 +509,9 @@ export async function handleDirectAcceptReply(replyCode: string): Promise<void> 
     showP2PToast('lock', 'Generate a code first', 2200);
     return;
   }
-  const C = window.inexIslandCodec as unknown as CodecApi | undefined;
-  let dec: ReturnType<CodecApi['decode']>;
+  let dec: ReturnType<typeof decode>;
   try {
-    if (!C) throw new Error('P2P codec not loaded.');
-    dec = C.decode(replyCode);
+    dec = decode(replyCode);
     if (dec.type !== 'answer') throw new Error('Paste the reply code from your friend.');
     if (dec.code !== s.sid) throw new Error('This reply is for a different code.');
   } catch (err) {
@@ -640,7 +521,7 @@ export async function handleDirectAcceptReply(replyCode: string): Promise<void> 
   directHostSession = null;
   clearDirectExpiry();
   try {
-    await s.pc.setRemoteDescription(new window.RTCSessionDescription({ type: 'answer', sdp: C!.toSdp(dec.info, 'answer') }));
+    await s.pc.setRemoteDescription(new window.RTCSessionDescription({ type: 'answer', sdp: toSdp(dec.info, 'answer') }));
     registerDirectPeer(s.pc, s.dc, 'Direct Partner');
   } catch {
     try { s.pc.close(); } catch (e) { console.warn('P2P pc close error:', e); }
@@ -654,21 +535,22 @@ export function handleDirectCodeInput(raw: unknown): boolean {
   if (!text) return false;
   const ph = directUi.phase;
   if (ph === 'generating' || ph === 'joining' || ph === 'connecting') return false;
-  const C = window.inexIslandCodec as unknown as CodecApi | undefined;
-  if (!C) {
-    showP2PToast('lock', 'P2P codec not loaded', 2200);
-    return false;
-  }
-  let dec: ReturnType<CodecApi['decode']>;
+  let dec: ReturnType<typeof decode>;
   try {
-    dec = C.decode(text);
+    dec = decode(text);
   } catch (err) {
     showP2PToast('lock', (err as Error)?.message || 'Invalid code', 2400);
     return false;
   }
+  triggerP2PCheckSweep();
+  const input = document.getElementById('p2p-code-input') as HTMLInputElement | null;
+  if (input) {
+    input.value = '';
+    syncP2PInputButton();
+  }
   if (dec.type === 'offer') {
     if (ph === 'offer-ready') {
-      showP2PToast('lock', 'You made a code. Paste the reply code, or Cancel first', 3000);
+      showP2PToast('lock', 'Cancel your active code first, or paste the reply code', 3000);
       return false;
     }
     void handleDirectJoinOffer(text);
@@ -1388,65 +1270,88 @@ export function initP2P(): void {
   slot?.addEventListener('click', async () => {
     invokeTauri('focus_island').catch(() => {});
     slot.focus({ preventScroll: true });
-    if (!slot.classList.contains('has-qr')) return;
+    if (!slot.classList.contains('has-code')) return;
     const code = directUi.phase === 'reply-ready' ? directUi.replyCode : directUi.code;
-    if (!(await copyP2PQr(code || ''))) showP2PToast('lock', 'Copy failed', 1500);
+    if (!(await copyP2PCode(code || ''))) showP2PToast('lock', 'Copy failed', 1500);
+  });
+
+  const inputRow = get('p2p-input-row');
+  inputRow?.addEventListener('animationend', () => inputRow.classList.remove('checking'));
+
+  const codeInput = get('p2p-code-input') as HTMLInputElement | null;
+  codeInput?.addEventListener('mousedown', () => {
+    invokeTauri('focus_island').catch(() => {});
+  });
+  codeInput?.addEventListener('focus', () => {
+    invokeTauri('focus_island').catch(() => {});
+  });
+  codeInput?.addEventListener('input', () => syncP2PInputButton());
+  codeInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && codeInput.value.trim()) {
+      e.preventDefault();
+      handleDirectCodeInput(codeInput.value);
+    }
+  });
+  codeInput?.addEventListener('paste', (e) => {
+    const pasted = (e.clipboardData?.getData('text/plain') || '').trim();
+    if (pasted) {
+      e.preventDefault();
+      codeInput.value = pasted;
+      syncP2PInputButton();
+      handleDirectCodeInput(pasted);
+      return;
+    }
+    setTimeout(() => {
+      syncP2PInputButton();
+      const v = codeInput.value.trim();
+      if (v) handleDirectCodeInput(v);
+    }, 0);
+  });
+
+  get('btn-p2p-paste')?.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const typed = codeInput?.value.trim() || '';
+    if (typed) {
+      handleDirectCodeInput(typed);
+      return;
+    }
+    const text = await readP2PClipboardText();
+    if (!text) {
+      showP2PToast('lock', 'Nothing to paste', 1600);
+      return;
+    }
+    if (codeInput) codeInput.value = text;
+    syncP2PInputButton();
+    handleDirectCodeInput(text);
   });
 
   document.addEventListener('paste', async (e) => {
     if (!p2pViewActive()) return;
+    if (document.activeElement === codeInput) return;
     const cd = e.clipboardData || (window as unknown as { clipboardData?: DataTransfer }).clipboardData;
-    if (!cd) return;
-    const items = Array.from(cd.items || []);
-    const imgItem = items.find((i) => i.kind === 'file' && /^image\//.test(i.type));
-    if (imgItem) {
-      e.preventDefault();
-      void handleP2PImage(imgItem.getAsFile());
-      return;
-    }
-    const text = (cd.getData('text/plain') || '').trim();
+    const text = (cd?.getData('text/plain') || '').trim() || (await readP2PClipboardText());
     if (text) {
       e.preventDefault();
       handleDirectCodeInput(text);
-      return;
-    }
-    e.preventDefault();
-    try {
-      const paths = (await invokeTauri<string[]>('get_clipboard_files')) || [];
-      const img = paths.find((x) => P2P_IMG_EXT.test(x));
-      if (img) void handleP2PPath(img);
-      else showP2PToast('lock', 'Nothing to paste', 1600);
-    } catch (err) {
-      console.warn('Tauri get_clipboard_files failed:', err);
+    } else {
+      showP2PToast('lock', 'Nothing to paste', 1600);
     }
   });
 
   const body = get('p2p-body');
-  const hasPayload = (e: DragEvent): boolean => {
-    const t = e.dataTransfer && e.dataTransfer.types ? Array.from(e.dataTransfer.types) : [];
-    return t.includes('Files') || t.includes('text/plain');
-  };
-  (['dragenter', 'dragover'] as const).forEach((n) => body?.addEventListener(n, (ev) => {
-    if (!hasPayload(ev)) return;
-    ev.preventDefault();
-    ev.stopPropagation();
-    slot?.classList.add('drop-over');
-  }));
-  body?.addEventListener('dragleave', (ev) => {
-    if (!body.contains(ev.relatedTarget as Node | null)) slot?.classList.remove('drop-over');
+  body?.addEventListener('dragover', (ev) => {
+    if (ev.dataTransfer?.types && Array.from(ev.dataTransfer.types).includes('text/plain')) {
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
   });
   body?.addEventListener('drop', (ev) => {
-    slot?.classList.remove('drop-over');
-    if (!hasPayload(ev)) return;
-    ev.preventDefault();
-    ev.stopPropagation();
-    const f = Array.from(ev.dataTransfer?.files || []).find((x) => /^image\//.test(x.type));
-    if (f) {
-      void handleP2PImage(f);
-      return;
-    }
     const t = ev.dataTransfer?.getData('text/plain');
-    if (t) handleDirectCodeInput(t);
+    if (t) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      handleDirectCodeInput(t);
+    }
   });
 
   document.getElementById('c-transfer-cancel-btn')?.addEventListener('click', (e) => {

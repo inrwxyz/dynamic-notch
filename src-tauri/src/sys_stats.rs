@@ -345,20 +345,70 @@ pub fn battery_info() -> (i32, bool) {
     (pct, st.ACLineStatus == 1)
 }
 
-// Smart Mode Check: Returns true if the active foreground window is Maximized (IsZoomed) OR Fullscreen!
 #[cfg(target_os = "windows")]
-pub fn foreground_is_fullscreen() -> bool {
+#[link(name = "dwmapi")]
+extern "system" {
+    fn DwmGetWindowAttribute(
+        hwnd: windows::Win32::Foundation::HWND,
+        dw_attribute: u32,
+        pv_attribute: *mut core::ffi::c_void,
+        cb_attribute: u32,
+    ) -> i32;
+}
+
+#[cfg(target_os = "windows")]
+fn dwm_is_cloaked(hwnd: windows::Win32::Foundation::HWND) -> bool {
+    const DWMWA_CLOAKED: u32 = 14;
+    let mut cloaked: u32 = 0;
+    let hr = unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            (&mut cloaked as *mut u32).cast::<core::ffi::c_void>(),
+            std::mem::size_of::<u32>() as u32,
+        )
+    };
+    hr >= 0 && cloaked != 0
+}
+
+pub(crate) fn window_state_blocks_notch(
+    visible: bool,
+    iconic: bool,
+    cloaked: bool,
+    zoomed: bool,
+    rect: (i32, i32, i32, i32),
+    mon: (i32, i32, i32, i32),
+) -> bool {
+    if !visible || iconic || cloaked {
+        return false;
+    }
+    if zoomed {
+        return true;
+    }
+    rect.0 <= mon.0 && rect.1 <= mon.1 && rect.2 >= mon.2 && rect.3 >= mon.3
+}
+
+// Smart Mode Check: Returns true + HWND if the active foreground window is visible, uncloaked,
+// un-minimized, and Maximized (IsZoomed) OR Fullscreen.
+#[cfg(target_os = "windows")]
+pub fn foreground_is_fullscreen_hwnd() -> (bool, isize) {
     use windows::Win32::Foundation::{HWND, RECT};
     use windows::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsZoomed,
+        GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowTextW,
+        GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
     };
     unsafe {
         let hwnd = GetForegroundWindow();
-        if hwnd == HWND::default() {
-            return false;
+        if hwnd == HWND::default()
+            || !IsWindow(hwnd).as_bool()
+            || !IsWindowVisible(hwnd).as_bool()
+            || IsIconic(hwnd).as_bool()
+            || dwm_is_cloaked(hwnd)
+        {
+            return (false, 0);
         }
         let mut class = [0u16; 64];
         let n = GetClassNameW(hwnd, &mut class);
@@ -374,7 +424,7 @@ pub fn foreground_is_fullscreen() -> bool {
                 | "Shell_InputSwitchTopLevel"
                 | "MultitaskingViewFrame"
         ) {
-            return false;
+            return (false, 0);
         }
         // Ignore our own Island or Settings window, or screenshot clipping overlays
         let mut title_buf = [0u16; 64];
@@ -388,7 +438,7 @@ pub fn foreground_is_fullscreen() -> bool {
             || title_lower.contains("snip & sketch")
             || title_lower.contains("screenshot")
         {
-            return false;
+            return (false, 0);
         }
 
         // Check process image name to never hide during screenshots or for our own app
@@ -398,12 +448,20 @@ pub fn foreground_is_fullscreen() -> bool {
             use windows::core::PWSTR;
             use windows::Win32::Foundation::CloseHandle;
             use windows::Win32::System::Threading::{
-                OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+                OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+                PROCESS_QUERY_LIMITED_INFORMATION,
             };
             if let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
                 let mut buf = [0u16; 260];
                 let mut len = buf.len() as u32;
-                if QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok() {
+                if QueryFullProcessImageNameW(
+                    h,
+                    PROCESS_NAME_WIN32,
+                    PWSTR(buf.as_mut_ptr()),
+                    &mut len,
+                )
+                .is_ok()
+                {
                     let exe = String::from_utf16_lossy(&buf[..len as usize]).to_lowercase();
                     if exe.ends_with("snippingtool.exe")
                         || exe.ends_with("screenclippinghost.exe")
@@ -412,39 +470,49 @@ pub fn foreground_is_fullscreen() -> bool {
                         || exe.ends_with("lightshot.exe")
                         || exe.ends_with("flameshot.exe")
                         || exe.ends_with("dynamic-notch.exe")
-                    || exe.ends_with("inex-island.exe")
+                        || exe.ends_with("inex-island.exe")
                     {
                         let _ = CloseHandle(h);
-                        return false;
+                        return (false, 0);
                     }
                 }
                 let _ = CloseHandle(h);
             }
         }
 
-        // 1. Check if window is Maximized (like YouTube / Chrome / Explorer in video)
-        if IsZoomed(hwnd).as_bool() {
-            return true;
-        }
-
-        // 2. Check if window covers the full monitor (F11 / game fullscreen)
+        let zoomed = IsZoomed(hwnd).as_bool();
         let mut r = RECT::default();
-        if GetWindowRect(hwnd, &mut r).is_err() {
-            return false;
+        if !zoomed && GetWindowRect(hwnd, &mut r).is_err() {
+            return (false, 0);
         }
         let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
         let mut mi = MONITORINFO {
             cbSize: std::mem::size_of::<MONITORINFO>() as u32,
             ..Default::default()
         };
-        if !GetMonitorInfoW(monitor, &mut mi).as_bool() {
-            return false;
+        if !zoomed && !GetMonitorInfoW(monitor, &mut mi).as_bool() {
+            return (false, 0);
         }
-        r.left <= mi.rcMonitor.left
-            && r.top <= mi.rcMonitor.top
-            && r.right >= mi.rcMonitor.right
-            && r.bottom >= mi.rcMonitor.bottom
+        let blocks = window_state_blocks_notch(
+            true,
+            false,
+            false,
+            zoomed,
+            (r.left, r.top, r.right, r.bottom),
+            (
+                mi.rcMonitor.left,
+                mi.rcMonitor.top,
+                mi.rcMonitor.right,
+                mi.rcMonitor.bottom,
+            ),
+        );
+        (blocks, if blocks { hwnd.0 as isize } else { 0 })
     }
+}
+
+#[cfg(target_os = "windows")]
+pub fn foreground_is_fullscreen() -> bool {
+    foreground_is_fullscreen_hwnd().0
 }
 
 // Only the figures Windows cannot push (it has no "CPU % changed" event): sampled, and only while
@@ -544,7 +612,10 @@ pub async fn get_sys_stats() -> SysStats {
 
 #[cfg(test)]
 mod tests {
-    use super::{compute_cpu_percent, should_prime_cpu_sample, within_cpu_min_gap};
+    use super::{
+        compute_cpu_percent, should_prime_cpu_sample, window_state_blocks_notch,
+        within_cpu_min_gap,
+    };
     use std::time::Duration;
 
     #[test]
@@ -563,5 +634,17 @@ mod tests {
         assert!(!should_prime_cpu_sample(Some(Duration::from_millis(1000))));
         assert!(within_cpu_min_gap(Duration::from_millis(20)));
         assert!(!within_cpu_min_gap(Duration::from_millis(120)));
+    }
+
+    #[test]
+    fn hidden_minimized_or_cloaked_windows_never_block_smart_notch() {
+        let full = (0, 0, 1920, 1080);
+        let normal = (100, 100, 800, 600);
+        assert!(window_state_blocks_notch(true, false, false, true, normal, full));
+        assert!(window_state_blocks_notch(true, false, false, false, full, full));
+        assert!(!window_state_blocks_notch(true, false, false, false, normal, full));
+        assert!(!window_state_blocks_notch(false, false, false, true, full, full));
+        assert!(!window_state_blocks_notch(true, true, false, true, full, full));
+        assert!(!window_state_blocks_notch(true, false, true, true, full, full));
     }
 }

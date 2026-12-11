@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Dynamic Notch",
-  "version": "1.2.5",
-  "identifier": "com.dynamic.notch",
+  "productName": "Inex Island",
+  "version": "1.2.6",
+  "identifier": "com.inex.island",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5173",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Dynamic Notch",
+        "title": "Inex Island",
         "url": "index.html",
         "width": 260,
         "height": 56,
@@ -57,7 +57,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDM0OTAwNkFGNTBDMDU4Q0QKUldUTldNQlFyd2FRTkFJM2JJQ1hTcGVNSHZMTzJLT0twRE1BMkUxZTlHQ0RFZU5nK0FMSktqR3QK",
       "endpoints": [
-        "https://github.com/inrwxyz/dynamic-notch/releases/latest/download/latest.json"
+        "https://github.com/inrwxyz/inex-island/releases/latest/download/latest.json"
       ]
     }
   }

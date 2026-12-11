@@ -1,5 +1,6 @@
 !macro NSIS_HOOK_PREINSTALL
-  DetailPrint "Closing existing Dynamic Notch instances..."
+  DetailPrint "Closing existing Inex Island instances..."
+  nsExec::Exec 'taskkill /F /IM inex-island.exe'
   nsExec::Exec 'taskkill /F /IM dynamic-notch.exe'
 !macroend
 
@@ -7,6 +8,6 @@
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
-  DetailPrint "Closing existing Dynamic Notch instances..."
-  nsExec::Exec 'taskkill /F /IM dynamic-notch.exe'
+  DetailPrint "Closing existing Inex Island instances..."
+  nsExec::Exec 'taskkill /F /IM inex-island.exe'
 !macroend

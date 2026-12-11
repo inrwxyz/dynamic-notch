@@ -1,6 +1,15 @@
 # Changelog
 
-All notable changes to Dynamic Notch (formerly Inex Island) are documented in this file.
+All notable changes to Inex Island are documented in this file.
+
+## [1.2.6] - 2026-12-11
+
+### Changed & Fixed
+- **Restored Inex Island Identity & Rounded-Pill Branding (`tauri.conf.json`, `src-tauri/icons/*`, `src/logo.png`)**: Restored `Inex Island` product naming, `inex-island.exe`, `%LOCALAPPDATA%\com.inex.island`, `\\.\pipe\InexIslandNexus`, `inrwxyz/inex-island` repository/updater endpoints, and a crisp rounded-black waveform pill icon across desktop, taskbar, and Light/Dark Settings UI.
+- **WebView2 Low-Memory & Default CPU Pill (`island_window.rs`, `styles-parts/`, `shared.ts`)**: Removed unnecessary desktop `backdrop-filter` compositing on solid-color menus (`data-menu="color"`), tightened hover pre-warm halo from `120px` to `24px`, added coalesced WebView2 environment subprocess working-set trimming (`trim_webview_and_self`), and changed the default left hover widget from `weather` to `cpu`.
+- **P2P Link Compact Text Codes (`p2p-codec.ts`, `p2p.ts`)**: Replaced QR code generation and scanning (`qrcode.js`, `jsqr.js`) with compact single-token Base62 (`IX...`) invite/reply codes, one-click copy, and an exchange paste/pair input box (with zero idle or loop animations and backward decode support for `DN...` and legacy `ISL-` codes).
+- **In-Session Passkey & Windows Hello HUD (`native_events.rs`, `toasts-locker/index.ts`)**: Removed PC lock/sleep post-unlock animations (`session-lock-changed`) and replaced the fixed 8-second prompt cutoff with native `wevtapi` `EvtSubscribe` push listeners on `WebAuthN` and `Biometrics` (`0%` idle CPU), keeping the scanning HUD live while prompts are active, showing green checkmarks on verified success, red crosses on cancellation/failure or repeated biometric retries, and guarding against lock-screen triggers.
+- **Instant Smart Hide Recovery on Fullscreen Close (`native_events.rs`, `sys_stats.rs`)**: Added foreground-thread `EVENT_OBJECT_HIDE` / `EVENT_OBJECT_DESTROY` window hooks, `IsWindowVisible` / `!IsIconic` / `DWMWA_CLOAKED` checks in `foreground_is_fullscreen()`, and a single coalesced 90ms settle check (zero polling loops) so the notch reappears immediately when closing a fullscreen or maximized app directly.
 
 ## [1.2.5] - 2026-12-11
 

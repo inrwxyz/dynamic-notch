@@ -215,11 +215,10 @@
 /* File Tray: a single "Inex Drop" button (follows the selected mode) */
 .tray-share-actions { grid-template-columns: 1fr; }
 
-/* ==================== P2P LINK: one code box, no server ==================== */
-.p2p-top-actions { flex-wrap: wrap; justify-content: center; }
-.gen-code-btn.busy { pointer-events: none; animation: p2pGenPulse 0.9s ease-in-out infinite; }
-@keyframes p2pGenPulse { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
-@keyframes p2pCodeIn { from { opacity: 0; transform: translateY(4px) scale(0.96); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
-.island.no-anim .gen-code-btn.busy { animation: none; }
+/* ==================== P2P LINK: compact single-row short-code exchange, zero loops ==================== */
+.p2p-top-actions { width: 100%; display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 5px; }
+.gen-code-btn { height: 28px; padding: 0 9px; flex: none; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; border-radius: 8px; }
+.gen-code-btn.busy { pointer-events: none; opacity: 0.65; }
+@keyframes p2pCodeIn { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
 
 

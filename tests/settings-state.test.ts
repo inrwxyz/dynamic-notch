@@ -7,6 +7,7 @@ import {
   desiredLoadIntervalMs
 } from '../src/js/core/system.js';
 import { ensureDefaults, esc, getPath, setPath } from '../src/js/settings/state.js';
+import { DEFAULTS } from '../src/shared.js';
 import { shouldActivateVisualizer } from '../src/js/features/equalizer/index.js';
 
 describe('core bus, appState, and settings helpers', () => {
@@ -94,5 +95,11 @@ describe('core bus, appState, and settings helpers', () => {
     expect(desiredLoadIntervalMs('view-control-deck', true, 'bt', false, false)).toBeNull();
     expect(desiredLoadIntervalMs('view-control-deck', true, 'none', false, false)).toBeNull();
     expect(desiredLoadIntervalMs('view-control-deck', true, 'sys', true, true)).toBeNull();
+  });
+
+  it('defaults left hover widget to cpu and right widget to ram on fresh installs', () => {
+    expect(DEFAULTS.widgets.enabled).toBe(true);
+    expect(DEFAULTS.widgets.left).toBe('cpu');
+    expect(DEFAULTS.widgets.right).toBe('ram');
   });
 });

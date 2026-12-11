@@ -35,7 +35,7 @@ export const DEFAULTS: InexSettings = {
   weather: { enabled: true, unit: 'C', city: '', lat: null, lon: null },
   prayer: { enabled: false, city: '', asrMethod: 'standard', masjidOverride: false,
     masjid: { fajr: '', dhuhr: '', asr: '', maghrib: '', isha: '' }, adhanSound: 'madinah', fullAdhan: true, alertLead: '0', alertRepeat: '0' },
-  widgets: { enabled: true, left: 'weather', right: 'ram' },
+  widgets: { enabled: true, left: 'cpu', right: 'ram' },
   notes: { enabled: true, shortcut: 'Ctrl+Alt+N' },
   menu: {
     actionTiles: ['awake', 'snip', 'calendar', 'timer', 'clipboard', 'lock', 'settings']
@@ -63,9 +63,9 @@ export const ALL_ACTION_TILES: Record<string, ActionTileDef> = {
   timer: { id: 'timer', label: 'Focus Timer', desc: 'Productivity split timer', icon: 'clock' },
   clipboard: { id: 'clipboard', label: 'Clipboard', desc: 'Recent copied snippets & history', icon: 'clipboard' },
   lock: { id: 'lock', label: 'Lock PC', desc: 'Instantly lock Windows session', icon: 'lock' },
-  settings: { id: 'settings', label: 'Settings', desc: 'Open Dynamic Notch settings', icon: 'gear' },
+  settings: { id: 'settings', label: 'Settings', desc: 'Open Inex Island settings', icon: 'gear' },
   calc: { id: 'calc', label: 'Calculator', desc: 'Windows Calculator tool', icon: 'calc' },
-  restart: { id: 'restart', label: 'Restart Notch', desc: 'Restart Dynamic Notch engine', icon: 'refresh' },
+  restart: { id: 'restart', label: 'Restart Island', desc: 'Restart Inex Island engine', icon: 'refresh' },
   notepad: { id: 'notepad', label: 'Quick Notes', desc: 'Floating note editor', icon: 'clipboard' }
 };
 

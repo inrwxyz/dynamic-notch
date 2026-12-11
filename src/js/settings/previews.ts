@@ -69,7 +69,7 @@ const PV: Record<string, () => string> = {
   type() {
     const f = FONT_CSS[getPath(S, 'appearance.fontStyle', 'mono')] || 'Inter';
     const sc = getPath(S, 'appearance.scale', 125) / 110;
-    return stage(pill(`Dynamic Notch ${clockText()}`, '', 0, true, `font-family:${f},system-ui,sans-serif;font-size:${(12 * sc).toFixed(1)}px`));
+    return stage(pill(`Inex Island ${clockText()}`, '', 0, true, `font-family:${f},system-ui,sans-serif;font-size:${(12 * sc).toFixed(1)}px`));
   },
   music() {
     const on = getPath(S, 'notch.musicMode', true), cm = getPath(S, 'notch.compactMode', true);
@@ -86,7 +86,7 @@ const PV: Record<string, () => string> = {
       if (k === 'weather') return wxOn ? (f ? '82°F' : '28°C') : '';
       return WIDGET_SAMPLE[k] || '';
     };
-    const l = side(getPath(S, 'widgets.left', 'weather'));
+    const l = side(getPath(S, 'widgets.left', 'cpu'));
     const r = side(getPath(S, 'widgets.right', 'ram'));
     const dot = getPath(S, 'overlays.privacyDot', true) ? '<span class="pd"></span>' : '';
     return stage(pill(`<span class="side-l"><span class="dim">${l}</span>${dot}</span><span>${clockText()}</span><span class="dim">${r}</span>`, 'sp', 256, true));

@@ -18,7 +18,7 @@ pub fn show_settings_window(app: &AppHandle) {
         "settings",
         WebviewUrl::App("settings.html".into()),
     )
-    .title("Dynamic Notch Settings")
+    .title("Inex Island Settings")
     .inner_size(980.0, 680.0)
     .center()
     .decorations(false)
@@ -37,9 +37,11 @@ pub fn show_settings_window(app: &AppHandle) {
                 let h = app_h.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(500));
-                    crate::island_window::trim_working_set();
                     if let Some(main_w) = h.get_webview_window("main") {
                         crate::island_window::set_webview_low_memory(&main_w, true);
+                        crate::island_window::trim_webview_and_self(&main_w);
+                    } else {
+                        crate::island_window::trim_working_set();
                     }
                 });
             }
@@ -93,7 +95,7 @@ const RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 #[cfg(target_os = "windows")]
 const APPROVED_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 #[cfg(target_os = "windows")]
-const AUTOSTART_NAME: &str = "Dynamic Notch";
+const AUTOSTART_NAME: &str = "Inex Island";
 
 // The exe that should start at login. A dev build (target\debug) can not start alone, so for
 // dev the real release exe (made by `npm run build`) is used instead.
@@ -105,7 +107,7 @@ fn autostart_exe() -> Option<String> {
         let rel = cur
             .parent()
             .and_then(|d| d.parent())
-            .map(|t| t.join("release").join("dynamic-notch.exe"))?;
+            .map(|t| t.join("release").join("inex-island.exe"))?;
         if rel.exists() {
             return Some(rel.to_string_lossy().to_string());
         }

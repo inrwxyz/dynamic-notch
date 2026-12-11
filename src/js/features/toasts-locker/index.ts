@@ -3,7 +3,7 @@ import { appState } from '../../core/state.js';
 import { loadSettings } from '../../core/settings.js';
 import { bus } from '../../core/bus.js';
 import { invokeTauri, listenTauri } from '../../core/tauri.js';
-import { goCompact, reportIslandSize, cancelCloseEase, ISLAND_WIN_W } from '../../core/views.js';
+import { reportIslandSize, cancelCloseEase, ISLAND_WIN_W } from '../../core/views.js';
 import { renderCenter, rtcPeers, endTransferStats } from '../file-transfer/index.js';
 import { updateClocks } from '../clock/index.js';
 import { refreshMedia } from '../media/index.js';
@@ -211,8 +211,6 @@ export function triggerBiometricMorph(type: string, label?: string): void {
   }, 2350);
 }
 
-const LOCKER_LEASE_MS = 8000;
-
 const XFER_UP = '<line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>';
 const XFER_DOWN = '<line x1="12" y1="5" x2="12" y2="19"/><polyline points="5 12 12 19 19 12"/>';
 
@@ -347,6 +345,9 @@ export function nexusCleanup(): void {
   nxActive = false;
   nxExiting = false;
   nxMode = '';
+  nativeWaiting = false;
+  authResolved = '';
+  clearPromptTimers();
   hudRestoreSize();
   renderCenter();
   updateClocks();
@@ -365,6 +366,9 @@ export function nexusAbort(): void {
   nxActive = false;
   nxExiting = false;
   nxMode = '';
+  nativeWaiting = false;
+  authResolved = '';
+  clearPromptTimers();
   hudRestoreSize();
   renderCenter();
   updateClocks();
@@ -409,7 +413,13 @@ export function nexusEnter(): boolean {
   return true;
 }
 
-export function nexusSetMode(mode: string, text?: string, leaseMs?: number, glow?: boolean): void {
+export function nexusSetMode(
+  mode: string,
+  text?: string,
+  leaseMs?: number,
+  glow?: boolean,
+  keepOpen?: boolean,
+): void {
   const glyph = document.getElementById('bio-glyph-wrap');
   const txt = document.getElementById('bio-label');
   const island = document.getElementById('island');
@@ -433,8 +443,14 @@ export function nexusSetMode(mode: string, text?: string, leaseMs?: number, glow
       nxGlowT = setTimeout(() => island.classList.remove('island-locker-glow'), 600);
     }
   }
-  if (mode === 'done' || mode === 'fail') nxHoldT = setTimeout(nexusExit, NX_HOLD_DONE_MS);
-  nexusArmLease(leaseMs);
+  if ((mode === 'done' || mode === 'fail') && !keepOpen) {
+    nxHoldT = setTimeout(nexusExit, NX_HOLD_DONE_MS);
+  }
+  if (leaseMs === 0) {
+    clearTimeout(nxLeaseT);
+  } else {
+    nexusArmLease(leaseMs);
+  }
 }
 
 export function nexusArmLease(ms?: number): void {
@@ -492,16 +508,44 @@ export function triggerNexusVoiceAnimation(status: string, text?: string, payloa
   }
 }
 
-let lockPrev = false;
-let lockUnlockT: ReturnType<typeof setTimeout> | undefined;
 let lastNexusTs = 0;
 let nativeWaiting = false;
+let authResolved: '' | 'ok' | 'fail' | 'cancel' = '';
+let authRetryT: ReturnType<typeof setTimeout> | undefined;
+let promptCloseGraceT: ReturnType<typeof setTimeout> | undefined;
+
+function clearPromptTimers(): void {
+  clearTimeout(authRetryT);
+  clearTimeout(promptCloseGraceT);
+  authRetryT = undefined;
+  promptCloseGraceT = undefined;
+}
 
 function nativePromptStart(label: string): boolean {
+  clearPromptTimers();
+  authResolved = '';
   if (!nexusEnter()) return false;
   nativeWaiting = true;
-  nexusSetMode('lockwait', label, LOCKER_LEASE_MS, false);
+  nexusSetMode('lockwait', label, 0, false, true);
   return true;
+}
+
+function finishPromptSuccess(): void {
+  const SET = loadSettings();
+  if (SET.general && SET.general.lockToast) {
+    nexusSetMode('done', 'Done', 4000, false, false);
+  } else {
+    nexusExit();
+  }
+}
+
+function finishPromptFail(label: string): void {
+  const SET = loadSettings();
+  if (SET.general && SET.general.lockToast) {
+    nexusSetMode('fail', label, 4000, false, false);
+  } else {
+    nexusExit();
+  }
 }
 
 export function initToastsLocker(): void {
@@ -521,38 +565,70 @@ export function initToastsLocker(): void {
   bus.on<{ pct: number; speed?: string; name?: string }>('transfer:progress', ({ pct, speed, name }) => updateCompactTransferPct(pct, speed, name));
   bus.on('transfer:finish', () => finishCompactTransferUI());
 
-  listenTauri<{ active?: boolean }>('native-prompt-changed', (event) => {
+  listenTauri<{ active?: boolean; canceled?: boolean }>('native-prompt-changed', (event) => {
     const on = !!(event && event.payload && event.payload.active);
-    if (on && !nativeWaiting) {
-      nativePromptStart('Locked');
-    } else if (!on && nativeWaiting) {
-      nativeWaiting = false;
-      if (!nexusIsMode('lockwait')) return;
-      const SET = loadSettings();
-      if (SET.general && SET.general.lockToast) nexusSetMode('done', 'Done', 4000, false);
-      else nexusExit();
+    const canceled = !!(event && event.payload && event.payload.canceled);
+    if (on) {
+      if (!nativeWaiting) nativePromptStart('Locked');
+      return;
     }
+    if (!nativeWaiting || authResolved) {
+      nativeWaiting = false;
+      return;
+    }
+    clearTimeout(promptCloseGraceT);
+    // Allow brief grace (single-shot) for Windows WebAuthN/Biometrics completion events to arrive
+    promptCloseGraceT = setTimeout(() => {
+      promptCloseGraceT = undefined;
+      if (!nativeWaiting || authResolved) {
+        nativeWaiting = false;
+        return;
+      }
+      nativeWaiting = false;
+      clearTimeout(authRetryT);
+      authRetryT = undefined;
+      if (!nexusIsMode('lockwait') && !nexusIsMode('fail')) return;
+      if (canceled) finishPromptFail('Cancelled');
+      else finishPromptSuccess();
+    }, 220);
   });
 
-  listenTauri<{ locked?: boolean }>('session-lock-changed', (event) => {
-    const SET = loadSettings();
-    if (SET.general && !SET.general.lockToast) {
-      lockPrev = false;
+  listenTauri<{ kind?: string; outcome?: string }>('native-auth-result', (event) => {
+    const kind = String(event?.payload?.kind || '');
+    const outcome = String(event?.payload?.outcome || '');
+    if (outcome === 'start') {
+      if (!nativeWaiting) nativePromptStart('Locked');
       return;
     }
-    const locked = event && event.payload && event.payload.locked;
-    if (typeof locked !== 'boolean') return;
-    if (locked === true) {
-      lockPrev = true;
-      goCompact();
-      return;
-    }
-    if (locked === false) {
-      if (lockPrev === true && SET.general && SET.general.lockToast) {
-        clearTimeout(lockUnlockT);
-        lockUnlockT = setTimeout(() => triggerBiometricMorph('scan', 'Unlocked'), 450);
+    if (!nativeWaiting && !nexusIsMode('lockwait') && !nexusIsMode('fail')) return;
+
+    if (outcome === 'ok') {
+      clearPromptTimers();
+      authResolved = 'ok';
+      nativeWaiting = false;
+      finishPromptSuccess();
+    } else if (outcome === 'cancel') {
+      clearPromptTimers();
+      authResolved = 'cancel';
+      nativeWaiting = false;
+      finishPromptFail('Cancelled');
+    } else if (outcome === 'fail') {
+      clearTimeout(authRetryT);
+      if (kind === 'bio' && nativeWaiting) {
+        // Wrong fingerprint/face while dialog remains open: flash red Cross, then return to scanning
+        nexusSetMode('fail', 'Retry', 0, false, true);
+        authRetryT = setTimeout(() => {
+          authRetryT = undefined;
+          if (nativeWaiting && !authResolved) {
+            nexusSetMode('lockwait', 'Locked', 0, false, true);
+          }
+        }, 900);
+      } else {
+        clearPromptTimers();
+        authResolved = 'fail';
+        nativeWaiting = false;
+        finishPromptFail('Failed');
       }
-      lockPrev = false;
     }
   });
 

@@ -1237,7 +1237,7 @@ mod tests {
         assert_eq!(track_name(r"C:\Windows\System32\svchost.exe"), None);
         assert_eq!(track_name(r"C:\Users\Demo\AppData\Local\Temp\au_.tmp"), None);
         assert_eq!(track_name(r"C:\Users\Demo\AppData\Local\Temp\nsq12.exe"), None);
-        assert_eq!(track_name(r"C:\Users\Demo\Downloads\Dynamic Notch_1.2.4_x64-setup.exe"), None);
+        assert_eq!(track_name(r"C:\Users\Demo\Downloads\Inex Island_1.2.6_x64-setup.exe"), None);
         assert_eq!(track_name(r"C:\Program Files\App\unins000.exe"), None);
         assert_eq!(
             track_name(r"C:\Users\Demo\AppData\Roaming\Spotify\Spotify.exe"),

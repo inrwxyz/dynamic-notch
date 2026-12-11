@@ -37,7 +37,7 @@ Resizing a transparent layered window on every frame of an animation causes DWM 
 2. **Dynamic Click-Through Probe**: `start_hit_poller()` reads the physical cursor coordinates via `GetCursorPos` and compares against the active pill/deck logical bounds scaled by monitor DPI.
    - Outside the pill -> `set_ignore_cursor_events(true)` passes every click straight through to desktop applications underneath.
    - Inside the pill -> `set_ignore_cursor_events(false)` captures pointer interaction and emits `island_pointer` events.
-   - Adaptive sleep -> `16ms` while the cursor is within `120px` of the island, dropping to `70ms` everywhere else.
+   - Adaptive sleep -> `16ms` while the cursor is within `24px` of the island, dropping to `70ms` everywhere else.
 
 ## 3. Event-Driven vs. Conditional Polling
 
@@ -47,7 +47,7 @@ Background CPU usage stays near zero when idle because state updates rely on OS 
 | --- | --- | --- |
 | **Power & Battery** | `WM_POWERBROADCAST` + Win32 power callbacks (`live.rs`) | Pushes charger / percentage changes without loops |
 | **Radios (Wi-Fi / BT)** | WinRT radio watchers & WLAN notifications (`live.rs`, `radios.rs`) | Updates state only on adapter or link change |
-| **Session Lock / Resume** | Hidden message window (`native_events.rs`) | Receives `WM_WTSSESSION_CHANGE` & shutdown signals |
+| **Auth, Windows & Hotkey Events** | `SetWinEventHook` + `EvtSubscribe` (`native_events.rs`) | Pushes credential/WebAuthN/Biometrics HUDs, fullscreen transitions, global hotkeys, and shutdown signals |
 | **Audio Volume & Devices** | COM `IAudioEndpointVolumeCallback` & `IMMNotificationClient` (`audio_events.rs`) | Wakes UI only on mute/volume/default-device change |
 | **Display Brightness** | WMI `WmiMonitorBrightnessEvent` (`brightness.rs`) | Ignores self-echo for 2s, emits OS-initiated changes |
 | **Clipboard** | `WM_CLIPBOARDUPDATE` + image/screenshot watcher (`clipboard.rs`) | Fires on copy events only |
@@ -69,4 +69,4 @@ Background CPU usage stays near zero when idle because state updates rely on OS 
 - **Automated Tests**:
   - `npm test` (Vitest): Unit tests for coordinate/theme calculation, settings migration, clock/solar math, spotlight URL resolution, clipboard hashing, and currency formatting.
   - `npm run test:rust` (`cargo test`): Unit tests covering clipboard DIB generation, WAV chime synthesis, file transfer safety/chunking, session history `wevtapi` parsing, URL sanitization, HTTP host allowlisting, Bluetooth classification, and Screen Time path filtering.
-  - `npm run test:golden`: Builds `dist/`, runs Playwright against `index.html` & `settings.html` with a deterministic mocked Tauri bridge, exercises runtime tab interactions, verifies zero console/page errors, and compares 5 baseline views pixel-for-pixel via `pixelmatch`.
+  - `npm run test:golden`: Builds `dist/`, runs Playwright against `index.html` & `settings.html` with a deterministic mocked Tauri bridge, exercises runtime tab interactions, verifies zero console/page errors, and compares 9 baseline views pixel-for-pixel via `pixelmatch`.

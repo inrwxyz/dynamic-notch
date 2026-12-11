@@ -5,6 +5,8 @@ use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, WebviewWindow};
 static LOW_MEM_ACTIVE: AtomicBool = AtomicBool::new(false);
 static VIEW_COMPACT: AtomicBool = AtomicBool::new(true);
 static NEAR_ACTIVE: AtomicBool = AtomicBool::new(false);
+static TRIM_PENDING: AtomicBool = AtomicBool::new(false);
+const PREWARM_HALO_PX: f64 = 24.0;
 
 // ---- Fixed window ---------------------------------------------------------------------------------
 // The OS window is sized ONCE (big and transparent) at startup and never resized again, so it can not get
@@ -77,7 +79,7 @@ pub fn start_hit_poller(window: WebviewWindow, win_logical_w: f64) {
                 let bottom = top + hh * scale;
                 let (px, py) = (p.x as f64, p.y as f64);
                 let inside = px >= left && px <= right && py >= top && py <= bottom;
-                let m = 120.0 * scale;
+                let m = halo_margin_px(scale);
                 near = px >= left - m && px <= right + m && py >= top - m && py <= bottom + m;
                 let want_ignore = !inside;
                 if ignoring != Some(want_ignore)
@@ -176,9 +178,105 @@ pub fn trim_working_set() {
 #[cfg(not(target_os = "windows"))]
 pub fn trim_working_set() {}
 
+pub(crate) fn dedupe_nonzero_pids(pids: Vec<u32>) -> Vec<u32> {
+    let mut out = Vec::with_capacity(pids.len());
+    for pid in pids {
+        if pid != 0 && !out.contains(&pid) {
+            out.push(pid);
+        }
+    }
+    out
+}
+
+#[cfg(target_os = "windows")]
+fn trim_process_pid(pid: u32) {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, SetProcessWorkingSetSize, PROCESS_SET_QUOTA,
+    };
+    unsafe {
+        if let Ok(h) = OpenProcess(PROCESS_SET_QUOTA, false, pid) {
+            let _ = SetProcessWorkingSetSize(h, usize::MAX, usize::MAX);
+            let _ = CloseHandle(h);
+        }
+    }
+}
+
+/// Trims unused standby working-set pages for both the main process and its WebView2
+/// browser/renderer/GPU subprocesses so memory returns to baseline quickly after closing menus.
+#[cfg(target_os = "windows")]
+pub fn trim_webview_and_self(window: &WebviewWindow) {
+    trim_working_set();
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2Environment8, ICoreWebView2_2,
+    };
+    let _ = window.with_webview(|wv| unsafe {
+        let Ok(core) = wv.controller().CoreWebView2() else {
+            return;
+        };
+        let mut raw_pids = Vec::new();
+        let mut browser_pid: u32 = 0;
+        if core.BrowserProcessId(&mut browser_pid).is_ok() && browser_pid != 0 {
+            raw_pids.push(browser_pid);
+        }
+        if let Ok(wv2) = windows_core_062::Interface::cast::<ICoreWebView2_2>(&core) {
+            if let Ok(env) = wv2.Environment() {
+                if let Ok(env8) = windows_core_062::Interface::cast::<ICoreWebView2Environment8>(&env) {
+                    if let Ok(list) = env8.GetProcessInfos() {
+                        let mut count: u32 = 0;
+                        if list.Count(&mut count).is_ok() {
+                            for i in 0..count {
+                                if let Ok(info) = list.GetValueAtIndex(i) {
+                                    let mut pid: i32 = 0;
+                                    if info.ProcessId(&mut pid).is_ok() && pid > 0 {
+                                        raw_pids.push(pid as u32);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let pids = dedupe_nonzero_pids(raw_pids);
+        if !pids.is_empty() {
+            std::thread::spawn(move || {
+                for pid in pids {
+                    trim_process_pid(pid);
+                }
+            });
+        }
+    });
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn trim_webview_and_self(_window: &WebviewWindow) {}
+
+#[cfg(target_os = "windows")]
+fn schedule_low_memory_trim(window: &WebviewWindow) {
+    if TRIM_PENDING
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    let w = window.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(280));
+        TRIM_PENDING.store(false, Ordering::Release);
+        if LOW_MEM_ACTIVE.load(Ordering::Acquire) {
+            trim_webview_and_self(&w);
+        }
+    });
+}
+
 /// Returns whether idle low-memory target should be engaged for the given view/hover state.
 pub(crate) fn desired_low_memory(view_compact: bool, near: bool) -> bool {
     view_compact && !near
+}
+
+pub(crate) fn halo_margin_px(scale: f64) -> f64 {
+    PREWARM_HALO_PX * scale.max(1.0)
 }
 
 #[cfg(target_os = "windows")]
@@ -203,6 +301,9 @@ pub fn set_webview_low_memory(window: &WebviewWindow, low: bool) {
             }
         }
     });
+    if low {
+        schedule_low_memory_trim(window);
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -213,11 +314,14 @@ pub fn set_idle_memory_mode(window: WebviewWindow, low: bool) {
     VIEW_COMPACT.store(low, Ordering::Release);
     let next_low = desired_low_memory(low, NEAR_ACTIVE.load(Ordering::Acquire));
     set_webview_low_memory(&window, next_low);
+    if next_low {
+        trim_working_set();
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::desired_low_memory;
+    use super::{dedupe_nonzero_pids, desired_low_memory, halo_margin_px, PREWARM_HALO_PX};
 
     #[test]
     fn low_memory_engages_only_when_compact_and_pointer_not_near() {
@@ -225,5 +329,12 @@ mod tests {
         assert!(!desired_low_memory(true, true));
         assert!(!desired_low_memory(false, false));
         assert!(!desired_low_memory(false, true));
+    }
+
+    #[test]
+    fn tight_hover_halo_and_pid_dedupe_behave_cleanly() {
+        const { assert!(PREWARM_HALO_PX <= 32.0) };
+        assert_eq!(halo_margin_px(1.5), PREWARM_HALO_PX * 1.5);
+        assert_eq!(dedupe_nonzero_pids(vec![0, 42, 7, 42, 0, 99]), vec![42, 7, 99]);
     }
 }

@@ -1,23 +1,23 @@
 <div align="center">
 
-# Dynamic Notch 🏝️
+# Inex Island 🏝️
 
-**A Dynamic Notch and control center for Windows 10 & 11.**  
+**A Dynamic Island and control center for Windows 10 & 11.**  
 Built with Tauri 2 and Rust.
 
 ![Platform](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=flat-square&logo=windows)
 ![Tauri](https://img.shields.io/badge/Tauri-2-FFC131?style=flat-square&logo=tauri)
 ![Rust](https://img.shields.io/badge/Rust-2021-DEA584?style=flat-square&logo=rust)
-![Version](https://img.shields.io/badge/version-1.2.5-brightgreen?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.2.6-brightgreen?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPLv3-blue?style=flat-square)
 
 <br/>
 
 ### Bezel Notch & Interface Overview
-<img src="assets/inex-island-bezel.png" alt="Dynamic Notch Bezel Showcase" width="100%" />
+<img src="assets/inex-island-bezel.png" alt="Inex Island Bezel Notch Showcase" width="100%" />
 
-### Floating Notch Mode
-<img src="assets/inex-island-floating.png" alt="Dynamic Notch Floating Mode Showcase" width="100%" />
+### Floating Island Mode
+<img src="assets/inex-island-floating.png" alt="Inex Island Floating Mode Showcase" width="100%" />
 
 </div>
 
@@ -30,7 +30,7 @@ Built with Tauri 2 and Rust.
 - Three display styles: **Bezel** (flat notch on screen top), **Curved** (smooth concave curved ears), and **Floating** (standalone capsule pill below the top edge).
 - Three window modes: **Smart** (auto-hides in fullscreen apps and games), **Fixed** (stays visible), and **Ghost** (subtle transparent outline).
 - Resting pill content: Clock, Weather, CPU %, RAM %, Battery %, Companion Pet, or an automatic cycle timer.
-- Hover expansion widgets: Stretching the pill on hover reveals customizable left and right widgets (Weather, CPU, RAM, GPU, Battery, Disk, or Network speed).
+- Hover expansion widgets: Stretching the pill on hover reveals customizable left and right widgets (defaulting to **CPU** on the left and **RAM** on the right, with Weather, GPU, Battery, Disk, and Network speed selectable).
 - Microphone privacy indicator: Displays a dot next to the clock whenever any application records audio via Windows Core Audio sessions.
 - Appearance customization: Island background color picker, opacity slider, 13 custom font pairings, and UI zoom scaling (100% to 140%).
 - Notch media expansion: Switchable **Glass Media Card** (default frosted glass player with blurred album art backdrop, canvas animated sine-wave progress bar, source app badge, and active audio device label) or **Classic** dark ambient card, both with progress seek, 5-band visualizer, audio device selector, and inline volume slider.
@@ -42,7 +42,7 @@ Built with Tauri 2 and Rust.
 - Power & battery alerts: Charger connected / disconnected status, live charging percentage, and customizable low-battery warnings.
 - Bluetooth HUD: Device connection alerts with live battery level rings.
 - Clipboard toast: Subtle "Copied" alert on clipboard text changes.
-- Biometric & lock screen animation: Scanning card animation that transitions into an "Unlocked" check on Windows session unlock.
+- In-session Passkey & Windows Hello HUD: Live scanning HUD driven by native Windows `wevtapi` event subscriptions (`WebAuthN` & `Biometrics`) that resolves to verified checkmarks or failure/cancellation crosses while credentials are active.
 - File transfer toasts: Incoming file notifications, progress tracking, and transfer complete confirmations.
 - Wellness reminders: Water, eye-rest, and posture stretch reminder alerts.
 - Configurable sound effects: Individual audio toggle switches for power, Bluetooth, file transfer (both sending and receiving in Quick Share & P2P Link with a synthesized completion chime), and lock states.
@@ -76,7 +76,7 @@ Two distinct layouts, switchable from Settings:
 ### Connectivity & File Transfer
 
 - **Inex Drop (Quick Share)**: Native Rust implementation of Google Nearby / Quick Share protocols using mDNS discovery, Bluetooth LE beacons, UKEY2 SHA-512 commitment verification, strict sequence-number replay protection, clean transfer disconnect handshakes (`request_safe_to_disconnect`), encrypted peer-to-peer Wi-Fi channels, and completion chimes on both send and receive. Compatible with Android and Windows Quick Share without third-party phone utilities.
-- **P2P Link**: Direct PC-to-PC WebRTC encrypted data channel connection with completion sound alerts on send and receive. Establishes serverless connections via QR code image exchange (click to copy, `Ctrl+V` paste, or drag-and-drop).
+- **P2P Link**: Direct PC-to-PC WebRTC encrypted data channel connection with completion sound alerts on send and receive. Establishes serverless connections via compact Base62 short-code exchange (click to copy or `Ctrl+V` / button paste).
 - **File Tray**: Drag-and-drop file parking shelf on the island. Retains absolute file paths without duplication, enabling drag-out to desktop, file explorer, or apps. Includes color-coded file type icons (`.fico`) with extension badges for documents, media, archives, and code.
 
 ### Screen Time & Analytics
@@ -97,7 +97,7 @@ Two distinct layouts, switchable from Settings:
 | **Quick Share** | `prost` (Protobuf), `p256`, `hkdf`, `aes`, `hmac`, `mdns-sd`, `socket2`, BLE advertisement |
 | **Frontend** | Strict TypeScript (ES2022 modules), Vite 8 bundler, modular CSS transitions, WebView2 runtime (zero React / JS UI frameworks) |
 | **File Transfer** | Quick Share (Rust), WebRTC data channels for P2P Link |
-| **Signaling** | Fully serverless WebRTC signaling via QR code image exchange (copy, paste, or drag-and-drop) |
+| **Signaling** | Fully serverless WebRTC signaling via compact Base62 short-code exchange (copy & paste) |
 | **Testing & CI** | Vitest (TypeScript unit tests), Cargo `#[test]` suite, Clippy (`-D warnings`), Playwright + Pixelmatch golden visual regression harness, GitHub Actions |
 | **Packaging** | WiX Toolset (`.msi`) and NSIS (`.exe`) installers |
 
@@ -107,10 +107,10 @@ Minimum system requirement: Windows 10 (version 1903+) or Windows 11 with WebVie
 
 ## Engineering Architecture & Performance
 
-Dynamic Notch is engineered for minimal idle overhead (low idle CPU usage, disk-backed notes loaded on demand, and reduced WebView2 working-set footprint via `MEMORY_USAGE_TARGET_LEVEL_LOW` with hover pre-warm) while preserving smooth native-feeling animations:
+Inex Island is engineered for minimal idle overhead (low idle CPU usage, disk-backed notes loaded on demand, and reduced WebView2 working-set footprint via `MEMORY_USAGE_TARGET_LEVEL_LOW` with working-set trimming and tight 24px hover pre-warm) while preserving smooth native-feeling animations:
 
 - **Fixed-Size Click-Through Win32 Window**: Rather than resizing the HWND on every expand/collapse frame (which causes DWM flicker and lateral jitter), [`src-tauri/src/island_window.rs`](src-tauri/src/island_window.rs) positions the transparent overlay once via `SetWindowPos` and dynamically toggles `set_ignore_cursor_events` from a lightweight cursor hit-poller (`16ms` near the notch bounds, `70ms` elsewhere).
-- **Event-Driven over Polling**: Power state (`live.rs`), WMI display brightness (`brightness.rs`), Core Audio session mute/device switches (`audio_events.rs`), Windows SMTC media changes (`media.rs`), Wi-Fi & Bluetooth radios (`radios.rs`), and Win32 hotkeys / session lock events (`native_events.rs`) are pushed to the UI via OS callbacks. Hardware telemetry (`sys_stats.rs`) runs only when stats widgets are active, and WASAPI loopback FFT (`visualizer.rs`) starts paused and auto-suspends whenever audio pauses, Smart Mode fullscreen hides the island, or a non-visualizer view (like Control Deck or Glass Media Card) is active.
+- **Event-Driven over Polling**: Power state (`live.rs`), WMI display brightness (`brightness.rs`), Core Audio session mute/device switches (`audio_events.rs`), Windows SMTC media changes (`media.rs`), Wi-Fi & Bluetooth radios (`radios.rs`), and Win32 hotkeys / fullscreen hooks / `wevtapi` WebAuthN & Biometrics subscriptions (`native_events.rs`) are pushed to the UI via OS callbacks. Hardware telemetry (`sys_stats.rs`) runs only when stats widgets are active, and WASAPI loopback FFT (`visualizer.rs`) starts paused and auto-suspends whenever audio pauses, Smart Mode fullscreen hides the island, or a non-visualizer view (like Control Deck or Glass Media Card) is active.
 - **Privacy & Local-First Storage**: Zero cloud telemetry. Settings stay in WebView2 `localStorage` (`inex.settings.v1`), Quick Notes save locally as plain Markdown + PNG files, Screen Time & app icon caches live in `%LOCALAPPDATA%`, external HTTP widget lookups are restricted in Rust (`webget.rs`) to an explicit HTTPS allowlist, and browser launches validate `http(s)://` URLs without shell interpolation.
 
 For deeper component diagrams and module responsibilities, see [ARCHITECTURE.md](ARCHITECTURE.md) and [SECURITY.md](SECURITY.md).
@@ -120,10 +120,10 @@ For deeper component diagrams and module responsibilities, see [ARCHITECTURE.md]
 ## Project Structure
 
 ```
-dynamic-notch/
+inex-island/
 ├── styles-parts/       Modular CSS sheets, assembled into src/styles.css
 ├── scripts/            Style assembly (build-styles.mjs) and Playwright Golden UI harness
-├── tests/              Vitest unit test suite (settings, solar/prayer, currency, spotlight, clipboard, notes, weather-sync)
+├── tests/              Vitest unit test suite (settings, solar/prayer, currency, spotlight, clipboard, notes, p2p-codec, locker-prompt, weather-sync)
 ├── src/
 │   ├── js/
 │   │   ├── core/       Strict TypeScript core (DOM utilities, typed EventBus, state store, Tauri bridge, views)
@@ -147,7 +147,7 @@ dynamic-notch/
     │   ├── island_window.rs Fixed window sizing, click-through hit-testing, and cursor probe
     │   ├── live.rs     System event listeners (power, radios, media)
     │   ├── media.rs    Windows SMTC media status, artwork, timeline & browser source detection
-    │   ├── native_events.rs Session lock/unlock events and Win32 global hotkey listener
+    │   ├── native_events.rs Win32 fullscreen/hotkey hooks and `wevtapi` Passkey/Biometrics events
     │   ├── notes.rs    Disk-backed Quick Notes storage, screenshot management, and settings sync
     │   ├── radios.rs   Wi-Fi & Bluetooth adapter state control
     │   ├── screentime.rs Local foreground process monitor, midnight rollover & rolling history
@@ -178,8 +178,8 @@ dynamic-notch/
 
 ```bash
 # Clone the repository
-git clone https://github.com/inrwxyz/dynamic-notch.git
-cd dynamic-notch
+git clone https://github.com/inrwxyz/inex-island.git
+cd inex-island
 
 # Install dependencies
 npm ci
@@ -194,7 +194,7 @@ npm run build:frontend
 
 # Rust unit tests & strict lints
 npm run test:rust
-cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
 # Playwright visual regression + UI interaction harness (requires Microsoft Edge on Windows)
 npm run test:golden
@@ -204,8 +204,8 @@ npm run build
 ```
 
 The compiled release installers are generated in:
-- `src-tauri/target/release/bundle/nsis/Dynamic Notch_1.2.5_x64-setup.exe`
-- `src-tauri/target/release/bundle/msi/Dynamic Notch_1.2.5_x64_en-US.msi`
+- `src-tauri/target/release/bundle/nsis/Inex Island_1.2.6_x64-setup.exe`
+- `src-tauri/target/release/bundle/msi/Inex Island_1.2.6_x64_en-US.msi`
 
 ---
 

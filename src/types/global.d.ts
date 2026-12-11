@@ -27,24 +27,6 @@ declare global {
   interface Window {
     __TAURI__?: TauriGlobalApi;
     __TAURI_INVOKE__?: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
-    qrcode?: (typeNumber: number, errorCorrectionLevel: string) => {
-      addData(data: string): void;
-      make(): void;
-      getModuleCount(): number;
-      isDark(row: number, col: number): boolean;
-    };
-    QRCode?: Window['qrcode'];
-    jsQR?: (
-      data: Uint8ClampedArray,
-      width: number,
-      height: number,
-      options?: Record<string, unknown>
-    ) => { data: string } | null;
-    inexIslandCodec?: {
-      pack(payload: unknown): string;
-      unpack(code: string): unknown;
-      [key: string]: unknown;
-    };
     InexCompanion?: Record<string, (...args: unknown[]) => unknown>;
     switchView?: (viewId: string, stateClass: string, winWidth: number, winHeight: number) => void;
     goCompact?: () => void;
