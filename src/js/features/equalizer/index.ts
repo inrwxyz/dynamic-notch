@@ -13,10 +13,10 @@ let mEqBars: EqBarElement[] = [];
 let lastFrequencies: number[] = [0.18, 0.18, 0.18, 0.18, 0.18];
 const currentHeightsC = [2, 2, 2, 2, 2];
 const currentHeightsM = [2, 2, 2, 2, 2];
-let eqRaf: number | ReturnType<typeof setTimeout> = 0;
+let eqRaf: ReturnType<typeof setTimeout> | 0 = 0;
 let eqQuietCount = 0;
 let lastVisualizerActive: boolean | null = null;
-const EQ_FRAME_MS = 33;
+const EQ_FRAME_MS = 40;
 const EQ_H_COMPACT = 12; // 2px rest + 10px range
 const EQ_H_MEDIA = 20; // 2px rest + 18px range
 
@@ -50,7 +50,7 @@ function eqStep(
       heights[i] += d * 0.7;
       moving = true;
     }
-    const sc = (heights[i] / H).toFixed(3);
+    const sc = (heights[i] / H).toFixed(2);
     if (bar._sc !== sc) {
       bar._sc = sc;
       bar.style.transform = `scaleY(${sc})`;
@@ -86,7 +86,7 @@ function eqDraw(): void {
 }
 
 export function eqKick(): void {
-  if (!eqRaf) eqRaf = requestAnimationFrame(eqDraw);
+  if (!eqRaf) eqRaf = setTimeout(eqDraw, 0);
 }
 
 export interface VisualizerWantedInput {
@@ -138,7 +138,10 @@ export function syncEq(): void {
       console.warn('Tauri invoke error:', err);
     });
   }
-  if (!active) lastFrequencies = [0.18, 0.18, 0.18, 0.18, 0.18];
+  if (!active) {
+    lastFrequencies = [0.18, 0.18, 0.18, 0.18, 0.18];
+    eqQuietCount = 0;
+  }
   eqKick();
 }
 

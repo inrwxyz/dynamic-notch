@@ -106,7 +106,6 @@ fn main() {
                 native_events::setup_native_events(app.handle().clone());
                 audio_events::start(app.handle().clone());
                 live::set_radio_active("bt", true);
-                bluetooth::start(app.handle().clone());
             }
 
             if let Some(window) = app.get_webview_window("main") {

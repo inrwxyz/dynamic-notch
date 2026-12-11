@@ -120,7 +120,7 @@ pub fn wifi_backend(app: AppHandle, on: bool) {
 #[tauri::command]
 pub fn bt_backend(app: AppHandle, on: bool) {
     crate::live::set_radio_active("bt", on);
-    if on {
+    if on && crate::live::bt_present() && crate::live::bt_radio_is_on() == Some(true) {
         crate::bluetooth::start(app);
     } else {
         crate::bluetooth::stop();

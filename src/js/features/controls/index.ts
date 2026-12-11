@@ -138,8 +138,18 @@ export async function toggleRadio(kind: 'wifi' | 'bt', on: boolean): Promise<voi
     console.warn('radio toggle failed', err);
   }
   const real = await invokeTauri<boolean>('get_radio_state', { kind });
-  if (typeof real === 'boolean') applyRadio(kind, real);
-  if (kind === 'wifi' && isWifiViewOpen()) setTimeout(() => void loadWifiList(true), on ? 1200 : 0);
+  const finalOn = typeof real === 'boolean' ? real : on;
+  applyRadio(kind, finalOn);
+  if (kind === 'bt') {
+    bus.emit('bt:radio-state', finalOn);
+    if (finalOn && isBtViewOpen()) {
+      void invokeTauri('bt_backend', { on: true })
+        .then(() => invokeTauri('bt_discovery', { on: true }))
+        .catch(() => {});
+    }
+  }
+  if (kind === 'wifi' && isWifiViewOpen()) setTimeout(() => void loadWifiList(true), finalOn ? 1200 : 0);
+  if (kind === 'bt' && isBtViewOpen()) setTimeout(() => void loadBtList(true), finalOn ? 800 : 0);
 }
 
 export const ACTION_TILE_ICONS: Record<string, string> = {
@@ -539,13 +549,25 @@ export function openDeckSub(viewId: string, title?: string, from?: string): void
   }
 
   if (viewId === 'view-wifi') {
-    invokeTauri('wifi_backend', { on: true }).catch((err) => console.warn('Tauri invoke error:', err));
-    void loadWifiList();
+    void invokeTauri('wifi_backend', { on: true })
+      .catch((err) => console.warn('Tauri invoke error:', err))
+      .finally(() => {
+        if (isWifiViewOpen()) void loadWifiList();
+      });
   }
   if (viewId === 'view-bt') {
-    invokeTauri('bt_backend', { on: true }).catch((err) => console.warn('Tauri invoke error:', err));
-    invokeTauri('bt_discovery', { on: true }).catch((err) => console.warn('Tauri invoke error:', err));
-    void loadBtList();
+    if (appState.btRadio) {
+      void invokeTauri('bt_backend', { on: true })
+        .catch((err) => console.warn('Tauri invoke error:', err))
+        .finally(() => {
+          if (isBtViewOpen() && appState.btRadio) {
+            void invokeTauri('bt_discovery', { on: true }).catch(() => {});
+          }
+          if (isBtViewOpen()) void loadBtList();
+        });
+    } else {
+      void loadBtList();
+    }
   }
   if (viewId === 'view-tray') updateTrayUI();
   if (viewId === 'view-calendar') renderCalendarGrid();

@@ -60,7 +60,11 @@ export async function refreshRadios(): Promise<void> {
     askBt && appState.btPresent ? invokeTauri<boolean>('get_radio_state', { kind: 'bt' }) : null
   ]);
   if (typeof wifiOn === 'boolean') applyRadio('wifi', wifiOn);
-  if (typeof btOn === 'boolean') applyRadio('bt', btOn);
+  if (typeof btOn === 'boolean') {
+    const prevBt = appState.btRadio;
+    applyRadio('bt', btOn);
+    if (prevBt !== btOn) bus.emit('bt:radio-state', btOn);
+  }
 }
 
 export const DECK_GAUGE_ARC = 80.1;
@@ -281,7 +285,8 @@ export function syncWifiCaption(name?: string): void {
 }
 
 export async function refreshStats(): Promise<void> {
-  const stats = await invokeTauri<SystemStats & { wifi_name?: string; is_fullscreen?: boolean }>('get_sys_stats');
+  const { wantGpu, wantDisk } = activeLoadFlags();
+  const stats = await invokeTauri<SystemStats & { wifi_name?: string; is_fullscreen?: boolean }>('get_sys_stats', { wantGpu, wantDisk });
   if (stats) {
     appState.stats = stats;
     appState.lastLoadAt = Date.now();
@@ -297,6 +302,8 @@ export async function refreshStats(): Promise<void> {
 export async function pollSystemAndMedia(): Promise<void> {
   await refreshMedia();
   await refreshRadios();
+  if (appState.btRadio && appState.btPresent !== false) bus.emit('bt:seed-baseline');
+  else bus.emit('bt:radio-state', false);
   await refreshStats();
 }
 
@@ -306,6 +313,7 @@ export const LOAD_INTERVAL_COMPACT_MS = 2000;
 let loadTimer: ReturnType<typeof setInterval> | null = null;
 let loadTimerMs = 0;
 let loadBusy = false;
+let compactHovered = false;
 
 export function desiredLoadIntervalMs(
   currentView: string | null | undefined,
@@ -324,12 +332,42 @@ export function desiredLoadIntervalMs(
   return null;
 }
 
+function activeLoadFlags(): { wantGpu: boolean; wantDisk: boolean } {
+  const SET = loadSettings();
+  const hoverWidgetsOn = appState.currentView === 'view-compact' && compactHovered && SET.widgets?.enabled !== false;
+  const wantGpu = hoverWidgetsOn && (SET.widgets?.left === 'gpu' || SET.widgets?.right === 'gpu');
+  const wantDisk =
+    (hoverWidgetsOn && (SET.widgets?.left === 'disk' || SET.widgets?.right === 'disk')) ||
+    (appState.currentView === 'view-control-deck' && (SET.deckMenu?.statsMode as string | undefined) === 'disk');
+  return { wantGpu, wantDisk };
+}
+
+export function shouldPollCompactLoad(
+  compactContent: string | undefined,
+  hoverWidgetsEnabled: boolean,
+  hovered: boolean,
+  left: string | undefined,
+  right: string | undefined
+): boolean {
+  if (compactContent && ['cpu', 'ram', 'cycle'].includes(compactContent)) {
+    return true;
+  }
+  return (
+    hovered &&
+    hoverWidgetsEnabled &&
+    ['ram', 'cpu', 'gpu', 'disk', 'net'].some((k) => left === k || right === k)
+  );
+}
+
 function resolveDesiredLoadIntervalMs(): number | null {
   const SET = loadSettings();
-  const compactNeedsLoad =
-    ['cpu', 'ram', 'cycle'].includes(SET.notch?.compactContent) ||
-    (SET.widgets?.enabled !== false &&
-      ['ram', 'cpu', 'gpu', 'disk', 'net'].some((k) => SET.widgets?.left === k || SET.widgets?.right === k));
+  const compactNeedsLoad = shouldPollCompactLoad(
+    SET.notch?.compactContent,
+    SET.widgets?.enabled !== false,
+    compactHovered,
+    SET.widgets?.left,
+    SET.widgets?.right
+  );
   return desiredLoadIntervalMs(
     appState.currentView,
     SET.deckMenu?.showStats !== false,
@@ -344,12 +382,13 @@ export function loadWanted(): boolean {
 }
 
 export async function refreshLoad(): Promise<void> {
-  const load = await invokeTauri<Partial<SystemStats>>('get_sys_load');
+  const { wantGpu, wantDisk } = activeLoadFlags();
+  const load = await invokeTauri<Partial<SystemStats>>('get_sys_load', { wantGpu, wantDisk });
   if (!load) return;
   const SET = loadSettings();
   appState.stats = Object.assign(appState.stats || {}, load);
   appState.lastLoadAt = Date.now();
-  if (SET.widgets?.left === 'net' || SET.widgets?.right === 'net') {
+  if (appState.currentView === 'view-compact' && compactHovered && (SET.widgets?.left === 'net' || SET.widgets?.right === 'net')) {
     try {
       const n = await invokeTauri<unknown[]>('get_net_speed');
       if (Array.isArray(n)) appState.net = n;
@@ -359,7 +398,9 @@ export async function refreshLoad(): Promise<void> {
   }
   updateClocks();
   renderWidgets();
-  syncDeckStatsUI();
+  if (appState.currentView === 'view-control-deck') {
+    syncDeckStatsUI();
+  }
 }
 
 export async function loadTick(): Promise<void> {
@@ -467,7 +508,11 @@ export function initSystemPolling(): void {
 
   onTauriEvent('radio-changed', () => {
     clearTimeout(radioEvT);
-    radioEvT = setTimeout(refreshRadios, 200);
+    radioEvT = setTimeout(() => {
+      void refreshRadios().then(() => {
+        if (isWifiViewOpen()) void loadWifiList(true);
+      });
+    }, 200);
   });
 
   onTauriEvent<{ is_fullscreen?: boolean }>('fullscreen-changed', (e) => {
@@ -603,8 +648,16 @@ export function initSystemPolling(): void {
     island.addEventListener('mouseenter', () => {
       _pointerOutside = false;
       clearTimeout(_leaveT);
+      if (!compactHovered) {
+        compactHovered = true;
+        syncLoadTimer();
+      }
     });
     island.addEventListener('mouseleave', () => {
+      if (compactHovered) {
+        compactHovered = false;
+        syncLoadTimer();
+      }
       if (appState.keepOpen || isNotesHeldOpen() || appState.snipCapturing) return;
       clearTimeout(_leaveT);
       _leaveT = setTimeout(() => {
@@ -619,6 +672,10 @@ export function initSystemPolling(): void {
   onTauriEvent('island_pointer', (ev) => {
     const inside = !!(ev?.payload);
     _pointerOutside = !inside;
+    if (compactHovered !== inside) {
+      compactHovered = inside;
+      syncLoadTimer();
+    }
     if (!inside && island) island.dispatchEvent(new window.MouseEvent('mouseleave'));
   });
 

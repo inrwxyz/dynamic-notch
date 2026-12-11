@@ -69,6 +69,8 @@
   filter: blur(5px) saturate(1.15);
   opacity: 0;
   transition: opacity .5s ease;
+}
+.view.active .mgl-art {
   will-change: opacity;
 }
 .mgl-bg.mgl-has-art .mgl-art,

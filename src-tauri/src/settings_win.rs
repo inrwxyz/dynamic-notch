@@ -38,11 +38,11 @@ pub fn show_settings_window(app: &AppHandle) {
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(500));
                     if let Some(main_w) = h.get_webview_window("main") {
-                        crate::island_window::set_webview_low_memory(&main_w, true);
-                        crate::island_window::trim_webview_and_self(&main_w);
-                    } else {
-                        crate::island_window::trim_working_set();
+                        if crate::island_window::is_view_compact() {
+                            crate::island_window::set_webview_low_memory(&main_w, true);
+                        }
                     }
+                    crate::island_window::trim_working_set();
                 });
             }
         });

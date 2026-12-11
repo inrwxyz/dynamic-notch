@@ -142,14 +142,12 @@ body {
 .island.state-tray-deck, .island.state-sub, .island.state-media, .island.state-calendar {
   transition: width 0.55s var(--spring-menu), height 0.55s var(--spring-menu),
               border-radius 0.4s var(--ease-close), opacity 0.22s ease,
-              border-color 0.22s ease, background 0.25s ease, top 0.4s var(--ease-close),
-              zoom 0.55s var(--spring-menu);
+              border-color 0.22s ease, background 0.25s ease, top 0.4s var(--ease-close);
 }
 .island.state-compact {
   transition: width 0.44s var(--ease-close), height 0.44s var(--ease-close),
               border-radius 0.44s var(--ease-close), opacity 0.22s ease,
-              background 0.25s ease, top 0.4s var(--ease-close),
-              zoom 0.44s var(--ease-close);
+              background 0.25s ease, top 0.4s var(--ease-close);
 }
 /* compact pill growing (hover / media / badges / toast) gets the little spring */
 .island.state-compact:hover:not(.no-hover-expand):not(.timer-live):not(.media-active):not(.transferring):not(.incoming-open):not(.anim-radar-card-open):not(.alarm-active):not(.biometric-active):not(.bio-hud):not(.bt-hud-active):not(.has-status):not(.state-status):not([data-status-active="true"]):not(.hud-back):not(.hud-out):not(.hud-pre),

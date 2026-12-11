@@ -15,6 +15,7 @@ export interface WifiNetwork {
 
 interface WifiScanResponse {
   networks?: WifiNetwork[];
+  location_denied?: boolean;
   error?: string;
 }
 
@@ -65,7 +66,11 @@ export function endWifiScan(): void {
   $('btn-refresh-wifi')?.classList.remove('spin');
 }
 
-export function startWifiScan(): void {
+export async function startWifiScan(): Promise<void> {
+  if (!appState.wifiRadio) {
+    const real = await invokeTauri<boolean | null>('get_radio_state', { kind: 'wifi' }).catch(() => null);
+    if (typeof real === 'boolean') appState.wifiRadio = real;
+  }
   if (!appState.wifiRadio) {
     void loadWifiList();
     return;
@@ -76,15 +81,20 @@ export function startWifiScan(): void {
   wifiScanT = setTimeout(() => {
     endWifiScan();
     if (isWifiOpen()) void loadWifiList(true);
-  }, 4000);
-  invokeTauri('wifi_rescan').catch((err) => console.warn('Tauri invoke error:', err));
-  void loadWifiList(true);
+  }, 5000);
+  await invokeTauri('wifi_backend', { on: true }).catch(() => {});
+  await invokeTauri('wifi_rescan').catch((err) => console.warn('Tauri invoke error:', err));
+  if (isWifiOpen()) void loadWifiList(true);
 }
 
 export async function loadWifiList(soft?: boolean): Promise<void> {
   const netList = $('wifi-network-list');
   const btn = $('btn-refresh-wifi');
   if (!netList) return;
+  if (!appState.wifiRadio) {
+    const real = await invokeTauri<boolean | null>('get_radio_state', { kind: 'wifi' }).catch(() => null);
+    if (typeof real === 'boolean') appState.wifiRadio = real;
+  }
   if (!appState.wifiRadio) {
     netList.innerHTML = '<div class="empty-hint">Wi-Fi is off</div>';
     return;
@@ -114,8 +124,9 @@ export async function loadWifiList(soft?: boolean): Promise<void> {
     list.unshift({ ssid: current, bars: sigBars, signal: sigPct, saved: true, security: 'wpa2', connected: true });
   }
   list.sort((a, b) => Number(b.ssid === current) - Number(a.ssid === current));
+  const locationDenied = !!(res && (res.location_denied || scanError === 'location_denied' || scanError === 'location_off'));
   netList.innerHTML = '';
-  if (list.length === 0) {
+  if (list.length === 0 && !locationDenied) {
     netList.innerHTML = `<div class="empty-hint">${scanError === 'no_adapter' ? 'No Wi-Fi adapter found' : 'No networks found. Tap refresh.'}</div>`;
   }
   list.forEach((n) => {
@@ -389,7 +400,7 @@ export async function loadWifiList(soft?: boolean): Promise<void> {
   hid.textContent = '+ Add Network';
   hid.addEventListener('click', () => showWifiJoin({ ssid: '', hidden: true }));
   netList.appendChild(hid);
-  if (scanError === 'location_off') {
+  if (scanError === 'location_off' || scanError === 'location_denied' || (res && res.location_denied)) {
     const hint = document.createElement('div');
     hint.className = 'wifi-hint';
     hint.innerHTML = 'Windows blocks Wi-Fi scanning while Location is off. Turn on "Let desktop apps access your location". <button id="wifi-loc-btn">Open Location settings</button>';
@@ -513,7 +524,11 @@ export function showWifiJoin({ ssid, hidden, security }: { ssid: string; hidden?
 export function openWifiView(): void {
   if (appState.wifiPresent === false) return;
   bus.emit('view:switch', { viewId: 'view-wifi', stateClass: 'state-sub', width: 316, height: 292 });
-  void loadWifiList();
+  void invokeTauri('wifi_backend', { on: true })
+    .catch(() => {})
+    .finally(() => {
+      if (isWifiOpen()) void loadWifiList();
+    });
 }
 
 export function initWifi(): void {

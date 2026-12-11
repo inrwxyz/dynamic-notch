@@ -4,7 +4,8 @@ import { appState, setAppState } from '../src/js/core/state.js';
 import {
   LOAD_INTERVAL_COMPACT_MS,
   LOAD_INTERVAL_DECK_MS,
-  desiredLoadIntervalMs
+  desiredLoadIntervalMs,
+  shouldPollCompactLoad
 } from '../src/js/core/system.js';
 import { ensureDefaults, esc, getPath, setPath } from '../src/js/settings/state.js';
 import { DEFAULTS } from '../src/shared.js';
@@ -101,5 +102,13 @@ describe('core bus, appState, and settings helpers', () => {
     expect(DEFAULTS.widgets.enabled).toBe(true);
     expect(DEFAULTS.widgets.left).toBe('cpu');
     expect(DEFAULTS.widgets.right).toBe('ram');
+  });
+
+  it('polls compact system load only while hovered unless compact pill explicitly displays cpu/ram/cycle', () => {
+    expect(shouldPollCompactLoad('clock', true, false, 'cpu', 'ram')).toBe(false);
+    expect(shouldPollCompactLoad('clock', true, true, 'cpu', 'ram')).toBe(true);
+    expect(shouldPollCompactLoad('clock', false, true, 'cpu', 'ram')).toBe(false);
+    expect(shouldPollCompactLoad('cpu', true, false, 'weather', 'weather')).toBe(true);
+    expect(shouldPollCompactLoad('cycle', true, false, 'cpu', 'ram')).toBe(true);
   });
 });

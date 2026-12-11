@@ -348,9 +348,17 @@ export function mountSpotlight(): boolean {
     }
   });
 
+let warmDone = false;
+function warmSpotlightOnce(): void {
+  if (warmDone) return;
+  warmDone = true;
+  void invokeTauri('spotlight_warmup').catch(() => {});
+}
+
   bus.on('view:go-compact', () => resetSpotlight());
   bus.on('spotlight:reset', () => resetSpotlight());
-  void invokeTauri('spotlight_warmup').catch(() => {});
+  bus.on('spotlight:warmup', () => warmSpotlightOnce());
+  input?.addEventListener('focus', () => warmSpotlightOnce());
   void loadBrowsers();
   return true;
 }

@@ -107,10 +107,10 @@ Minimum system requirement: Windows 10 (version 1903+) or Windows 11 with WebVie
 
 ## Engineering Architecture & Performance
 
-Inex Island is engineered for minimal idle overhead (low idle CPU usage, disk-backed notes loaded on demand, and reduced WebView2 working-set footprint via `MEMORY_USAGE_TARGET_LEVEL_LOW` with working-set trimming and tight 24px hover pre-warm) while preserving smooth native-feeling animations:
+Inex Island is engineered for minimal idle overhead (low idle CPU usage, disk-backed notes loaded on demand, lazy Spotlight indexing, and WebView2 `MEMORY_USAGE_TARGET_LEVEL_LOW` whenever collapsed to compact idle without menu thrashing) while preserving smooth native-feeling animations:
 
-- **Fixed-Size Click-Through Win32 Window**: Rather than resizing the HWND on every expand/collapse frame (which causes DWM flicker and lateral jitter), [`src-tauri/src/island_window.rs`](src-tauri/src/island_window.rs) positions the transparent overlay once via `SetWindowPos` and dynamically toggles `set_ignore_cursor_events` from a lightweight cursor hit-poller (`16ms` near the notch bounds, `70ms` elsewhere).
-- **Event-Driven over Polling**: Power state (`live.rs`), WMI display brightness (`brightness.rs`), Core Audio session mute/device switches (`audio_events.rs`), Windows SMTC media changes (`media.rs`), Wi-Fi & Bluetooth radios (`radios.rs`), and Win32 hotkeys / fullscreen hooks / `wevtapi` WebAuthN & Biometrics subscriptions (`native_events.rs`) are pushed to the UI via OS callbacks. Hardware telemetry (`sys_stats.rs`) runs only when stats widgets are active, and WASAPI loopback FFT (`visualizer.rs`) starts paused and auto-suspends whenever audio pauses, Smart Mode fullscreen hides the island, or a non-visualizer view (like Control Deck or Glass Media Card) is active.
+- **Fixed-Size Click-Through Win32 Window**: Rather than resizing the HWND on every expand/collapse frame (which causes DWM flicker and lateral jitter), [`src-tauri/src/island_window.rs`](src-tauri/src/island_window.rs) positions the transparent overlay once via `SetWindowPos` and dynamically toggles `set_ignore_cursor_events` from a lightweight cursor hit-poller (`16ms` near the notch bounds, `100ms` elsewhere).
+- **Event-Driven over Polling**: Power state, radio toggles & adapter hot-plug, deduplicated SMTC media hooks (`live.rs`), WMI display brightness (`brightness.rs`), Core Audio session mute/device switches (`audio_events.rs`), Windows `WlanRegisterNotification` Wi-Fi scans (`wifi.rs`), WinRT Bluetooth `DeviceWatcher` hooks gated strictly by radio-on state (`bluetooth.rs`), and Win32 hotkeys / fullscreen hooks / `wevtapi` WebAuthN & Biometrics subscriptions (`native_events.rs`) are pushed via OS callbacks with zero background polling loops when features are off or idle. Hardware telemetry (`sys_stats.rs`) polls only when hovered or open in Control Deck (skipping PDH GPU/Disk queries unless requested), and WASAPI loopback FFT (`visualizer.rs`) auto-suspends whenever audio pauses, Smart Mode fullscreen hides the island, or a non-visualizer view is active.
 - **Privacy & Local-First Storage**: Zero cloud telemetry. Settings stay in WebView2 `localStorage` (`inex.settings.v1`), Quick Notes save locally as plain Markdown + PNG files, Screen Time & app icon caches live in `%LOCALAPPDATA%`, external HTTP widget lookups are restricted in Rust (`webget.rs`) to an explicit HTTPS allowlist, and browser launches validate `http(s)://` URLs without shell interpolation.
 
 For deeper component diagrams and module responsibilities, see [ARCHITECTURE.md](ARCHITECTURE.md) and [SECURITY.md](SECURITY.md).
@@ -141,7 +141,7 @@ inex-island/
     │   ├── actions.rs  Power/snip/URL/quick actions
     │   ├── audio.rs    Core Audio session endpoints and device switcher
     │   ├── audio_events.rs Core Audio endpoint/volume change notifications
-    │   ├── bluetooth.rs Native Windows Bluetooth LE discovery and battery polling
+    │   ├── bluetooth.rs Native Windows Bluetooth LE discovery and SetupAPI battery inspection
     │   ├── brightness.rs WMI brightness controller
     │   ├── clipboard.rs Clipboard history watcher and DIB/file reader
     │   ├── island_window.rs Fixed window sizing, click-through hit-testing, and cursor probe

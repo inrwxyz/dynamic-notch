@@ -4,8 +4,7 @@
 .island.state-control-deck {
   transition: width 0.55s var(--spring-menu), height 0.55s var(--spring-menu),
               border-radius 0.4s var(--ease-close), opacity 0.22s ease,
-              border-color 0.22s ease, background 0.25s ease, top 0.4s var(--ease-close),
-              zoom 0.55s var(--spring-menu);
+              border-color 0.22s ease, background 0.25s ease, top 0.4s var(--ease-close);
   border-radius: 0 0 var(--radius-menu) var(--radius-menu);
   border: 1px solid var(--line);
   border-top-width: 0;
@@ -675,8 +674,7 @@
 .island.state-tray-deck {
   transition: width 0.55s var(--spring-menu), height 0.55s var(--spring-menu),
               border-radius 0.4s var(--ease-close), opacity 0.22s ease,
-              border-color 0.22s ease, background 0.25s ease, top 0.4s var(--ease-close),
-              zoom 0.55s var(--spring-menu);
+              border-color 0.22s ease, background 0.25s ease, top 0.4s var(--ease-close);
   border-radius: 0 0 var(--radius-menu) var(--radius-menu);
   border: 1px solid var(--line);
   border-top-width: 0;

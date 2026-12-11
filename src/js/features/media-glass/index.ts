@@ -193,6 +193,7 @@ function syncLoop(): void {
     if (rafId) cancelAnimationFrame(rafId);
     rafId = 0;
     if (volOpen) resetVol();
+    syncArt();
     return;
   }
   const now = performance.now();
@@ -354,14 +355,18 @@ function drawWave(pos: number): void {
 
 /* ---------- art & labels (only update DOM when values actually change) ---------- */
 function syncArt(): void {
-  const url = (appState.loadedArtUrl as string | undefined) || '';
-  if (url === shownArt) return;
-  shownArt = url;
-  const bg = url ? `url(${JSON.stringify(url)})` : '';
-  if (el.art) el.art.style.backgroundImage = bg;
-  if (el.bg) el.bg.classList.toggle('mgl-has-art', !!url);
-  if (el.audioArt) el.audioArt.style.backgroundImage = bg;
-  if (el.audioBgInner) el.audioBgInner.classList.toggle('mgl-has-art', !!url);
+  const activeMedia = isShown();
+  const activeAudio = wantGlass() && !!audioView?.classList.contains('active');
+  const url = (activeMedia || activeAudio) ? ((appState.loadedArtUrl as string | undefined) || '') : '';
+  const sig = `${activeMedia ? url : ''}|${activeAudio ? url : ''}`;
+  if (sig === shownArt) return;
+  shownArt = sig;
+  const mediaBg = activeMedia && url ? `url(${JSON.stringify(url)})` : '';
+  const audioBgUrl = activeAudio && url ? `url(${JSON.stringify(url)})` : '';
+  if (el.art) el.art.style.backgroundImage = mediaBg;
+  if (el.bg) el.bg.classList.toggle('mgl-has-art', !!(activeMedia && url));
+  if (el.audioArt) el.audioArt.style.backgroundImage = audioBgUrl;
+  if (el.audioBgInner) el.audioBgInner.classList.toggle('mgl-has-art', !!(activeAudio && url));
 }
 
 function syncDevLabel(): void {
@@ -592,7 +597,7 @@ export function initGlassMedia(): void {
   new MutationObserver(syncLoop).observe(view, { attributes: true, attributeFilter: ['class'] });
   if (audioView) {
     const av = audioView;
-    new MutationObserver(() => { if (av.classList.contains('active')) syncArt(); }).observe(av, { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(() => syncArt()).observe(av, { attributes: true, attributeFilter: ['class'] });
   }
   bus.on('media:playback-change', () => {
     if (isShown()) syncLoop();

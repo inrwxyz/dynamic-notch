@@ -242,8 +242,8 @@ const N_SCAN_LIST_REFRESH: u32 = 26;
 
 /// How long we wait for Windows to say whether a connection attempt worked.
 const JOIN_WAIT: Duration = Duration::from_secs(30);
-/// Minimum gap between two radio scans triggered by the UI.
-const SCAN_MIN_GAP_MS: u64 = 10_000;
+/// Minimum gap between two automatic radio scans triggered by opening the list.
+const SCAN_MIN_GAP_MS: u64 = 3_500;
 
 // ───────────────────────────── small helpers ─────────────────────────────
 
@@ -755,19 +755,35 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 static LISTENER: Mutex<usize> = Mutex::new(0);
 static LAST_EMIT_MS: AtomicU64 = AtomicU64::new(0);
 
+pub(crate) fn is_immediate_wlan_event(code: u32) -> bool {
+    matches!(
+        code,
+        N_SCAN_COMPLETE
+            | N_CONNECTION_COMPLETE
+            | N_CONNECTION_FAIL
+            | N_DISCONNECTED
+            | N_IFACE_ARRIVAL
+            | N_IFACE_REMOVAL
+    )
+}
+
 /// Long-lived listener: turns Windows notifications into `wifi-changed`.
 unsafe extern "system" fn on_wlan_event(data: *mut NotifData, _ctx: *mut c_void) {
     let Some(d) = data.as_ref() else { return };
     if d.source != SOURCE_ACM {
         return;
     }
-    match d.code {
-        N_SCAN_COMPLETE | N_CONNECTION_COMPLETE | N_CONNECTION_FAIL | N_DISCONNECTED | N_IFACE_ARRIVAL
-        | N_IFACE_REMOVAL | N_PROFILE_CHANGE | N_SCAN_LIST_REFRESH => {}
-        _ => return,
+    if is_immediate_wlan_event(d.code) {
+        LAST_EMIT_MS.store(now_ms(), Ordering::Relaxed);
+        if let Some(app) = APP.get() {
+            let _ = app.emit("wifi-changed", ());
+        }
+        return;
     }
-    // Windows often sends several of these back to back; the UI re-queries
-    // after its own short debounce, so one event per burst is enough.
+    if d.code != N_PROFILE_CHANGE && d.code != N_SCAN_LIST_REFRESH {
+        return;
+    }
+    // Rapid duplicate refresh notifications coalesce; final N_SCAN_COMPLETE above always emits.
     let now = now_ms();
     if now.saturating_sub(LAST_EMIT_MS.load(Ordering::Relaxed)) < 150 {
         return;
@@ -1024,7 +1040,7 @@ pub async fn wifi_rescan() -> bool {
     tauri::async_runtime::spawn_blocking(|| {
         let Ok(sess) = Session::open() else { return false };
         let Ok(guid) = sess.first_adapter() else { return false };
-        sess.kick_scan(&guid, 1_500);
+        sess.kick_scan(&guid, 500);
         true
     })
     .await
@@ -1055,5 +1071,24 @@ pub fn get_wifi_status() -> WifiStatus {
     match current_connection() {
         Some((name, signal)) => WifiStatus { name, signal },
         None => WifiStatus { name: "Not connected".to_string(), signal: 0 },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        is_immediate_wlan_event, N_CONNECTION_COMPLETE, N_DISCONNECTED, N_IFACE_ARRIVAL,
+        N_IFACE_REMOVAL, N_PROFILE_CHANGE, N_SCAN_COMPLETE, N_SCAN_LIST_REFRESH,
+    };
+
+    #[test]
+    fn scan_and_connection_events_are_never_dropped() {
+        assert!(is_immediate_wlan_event(N_SCAN_COMPLETE));
+        assert!(is_immediate_wlan_event(N_CONNECTION_COMPLETE));
+        assert!(is_immediate_wlan_event(N_DISCONNECTED));
+        assert!(is_immediate_wlan_event(N_IFACE_ARRIVAL));
+        assert!(is_immediate_wlan_event(N_IFACE_REMOVAL));
+        assert!(!is_immediate_wlan_event(N_SCAN_LIST_REFRESH));
+        assert!(!is_immediate_wlan_event(N_PROFILE_CHANGE));
     }
 }

@@ -158,47 +158,109 @@ export function dominantColor(img: HTMLImageElement): string {
   return `${Math.min(255, Math.round(r * k))}, ${Math.min(255, Math.round(g * k))}, ${Math.min(255, Math.round(b * k))}`;
 }
 
-export async function loadMediaArt(): Promise<void> {
-  const url = await invokeTauri<string | null>('get_media_art');
-  const cArt = $('c-art') as HTMLImageElement | null;
+let mediaArtSeq = 0;
+let mediaArtRetryT: ReturnType<typeof setTimeout> | 0 = 0;
+let compactThumbUrl = '';
+let thumbCanvas: HTMLCanvasElement | null = null;
+
+function clearMediaArtTimer(): void {
+  if (mediaArtRetryT) {
+    clearTimeout(mediaArtRetryT);
+    mediaArtRetryT = 0;
+  }
+}
+
+function buildCompactThumb(img: HTMLImageElement, fallbackUrl: string): string {
+  try {
+    if (img.naturalWidth > 0 && img.naturalWidth <= 72 && img.naturalHeight <= 72) return fallbackUrl;
+    if (!thumbCanvas) thumbCanvas = document.createElement('canvas');
+    thumbCanvas.width = 40;
+    thumbCanvas.height = 40;
+    const ctx = thumbCanvas.getContext('2d');
+    if (!ctx) return fallbackUrl;
+    ctx.clearRect(0, 0, 40, 40);
+    ctx.drawImage(img, 0, 0, 40, 40);
+    return thumbCanvas.toDataURL('image/png');
+  } catch {
+    return fallbackUrl;
+  }
+}
+
+export function syncExpandedMediaArt(): void {
   const mArt = $('m-art') as HTMLImageElement | null;
-  const cFb = $('c-art-fallback');
   const mFb = $('m-art-fallback');
+  if (!mArt) return;
+  const rawUrl = typeof appState.loadedArtUrl === 'string' ? appState.loadedArtUrl : '';
+  const showFull = appState.currentView === 'view-media' && !!rawUrl;
+  if (showFull) {
+    if (mArt.src !== rawUrl) mArt.src = rawUrl;
+    mArt.classList.remove('hidden');
+    if (mFb) mFb.classList.add('hidden');
+  } else {
+    if (mArt.getAttribute('src')) mArt.removeAttribute('src');
+    mArt.classList.add('hidden');
+    if (mFb) mFb.classList.remove('hidden');
+  }
+}
+
+export async function loadMediaArt(allowRetry = false): Promise<void> {
+  const seq = ++mediaArtSeq;
+  clearMediaArtTimer();
+  const url = await invokeTauri<string | null>('get_media_art');
+  if (seq !== mediaArtSeq) return;
+  const cArt = $('c-art') as HTMLImageElement | null;
+  const cFb = $('c-art-fallback');
 
   if (!url) {
     appState.loadedArtUrl = '';
-    [cArt, mArt].forEach((i) => {
-      if (!i) return;
-      i.classList.add('hidden');
-      i.src = '';
-    });
-    [cFb, mFb].forEach((i) => {
-      if (i) i.classList.remove('hidden');
-    });
+    compactThumbUrl = '';
+    if (cArt) {
+      cArt.classList.add('hidden');
+      cArt.removeAttribute('src');
+    }
+    if (cFb) cFb.classList.remove('hidden');
+    syncExpandedMediaArt();
     setAmb('70, 130, 180');
+    if (allowRetry && appState.mediaPlaying) {
+      mediaArtRetryT = setTimeout(() => {
+        mediaArtRetryT = 0;
+        if (seq === mediaArtSeq && appState.mediaPlaying && !appState.loadedArtUrl) {
+          void loadMediaArt(false);
+        }
+      }, 650);
+    }
     return;
   }
 
-  if (url === appState.loadedArtUrl) return;
+  if (url === appState.loadedArtUrl) {
+    if (cArt && compactThumbUrl && cArt.src !== compactThumbUrl) {
+      cArt.src = compactThumbUrl;
+      cArt.classList.remove('hidden');
+      if (cFb) cFb.classList.add('hidden');
+    }
+    syncExpandedMediaArt();
+    return;
+  }
 
   const img = new Image();
   img.onload = () => {
+    if (seq !== mediaArtSeq) return;
     if (img.naturalWidth > 0 && img.naturalWidth <= 64 && img.naturalHeight <= 64) {
       return;
     }
     appState.loadedArtUrl = url;
-    if (cArt) cArt.src = url;
-    if (mArt) mArt.src = url;
-    [cArt, mArt].forEach((i) => {
-      if (i) i.classList.remove('hidden');
-    });
-    [cFb, mFb].forEach((i) => {
-      if (i) i.classList.add('hidden');
-    });
+    compactThumbUrl = buildCompactThumb(img, url);
+    if (cArt) {
+      cArt.src = compactThumbUrl;
+      cArt.classList.remove('hidden');
+    }
+    if (cFb) cFb.classList.add('hidden');
+    syncExpandedMediaArt();
     const c = dominantColor(img);
     setAmb(c);
     const mBtn = $('c-media-btn');
     if (mBtn) mBtn.style.setProperty('--thumb-glow', `rgba(${c}, 0.9)`);
+    bus.emit('media:updated', appState.cachedMedia);
   };
   img.src = url;
 }
@@ -269,6 +331,9 @@ export function updateSourceBadge(badgeId: string, icoId: string, _nameId: strin
 }
 
 export function clearMediaUI(): void {
+  mediaArtSeq++;
+  clearMediaArtTimer();
+  compactThumbUrl = '';
   appState.cachedMedia = null;
   appState.mediaPlaying = false;
   appState.mediaTitleKey = '';
@@ -291,11 +356,11 @@ export function clearMediaUI(): void {
     mediaBtn.classList.remove('paused');
   }
   if (cArt) {
-    cArt.src = '';
+    cArt.removeAttribute('src');
     cArt.classList.add('hidden');
   }
   if (mArt) {
-    mArt.src = '';
+    mArt.removeAttribute('src');
     mArt.classList.add('hidden');
   }
   if (cFb) cFb.classList.remove('hidden');
@@ -376,12 +441,11 @@ export async function refreshMedia(): Promise<void> {
     if (isNewTrack) {
       appState.mediaTitleKey = key;
       appState.loadedArtUrl = '';
+      compactThumbUrl = '';
       mediaBackendPos = Math.max(0, media.position || 0);
       mediaBackendTime = now;
       appState.mediaProgressSec = mediaBackendPos;
-      loadMediaArt();
-      setTimeout(loadMediaArt, 400);
-      setTimeout(loadMediaArt, 1200);
+      void loadMediaArt(true);
     } else if (!prevPlaying) {
       mediaBackendPos = Math.max(0, media.position >= 0 ? media.position : (appState.mediaProgressSec || 0));
       mediaBackendTime = now;
@@ -409,7 +473,8 @@ export async function refreshMedia(): Promise<void> {
     if (isNewTrack) {
       appState.mediaTitleKey = key;
       appState.loadedArtUrl = '';
-      loadMediaArt();
+      compactThumbUrl = '';
+      void loadMediaArt(false);
     }
     if (!appState.mediaSeeking && media.position >= 0) {
       mediaBackendPos = media.position;
@@ -425,6 +490,7 @@ export async function refreshMedia(): Promise<void> {
 }
 
 export function initMedia(): void {
+  bus.on('view:change', () => syncExpandedMediaArt());
   const el = $('m-seek-slider') as HTMLInputElement | null;
   if (!el) return;
   el.addEventListener('input', (e) => handleSeekInput((e.target as HTMLInputElement).value));

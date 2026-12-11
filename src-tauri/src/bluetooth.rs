@@ -326,11 +326,14 @@ fn make_watcher(
 
 /// Start the paired-device watchers (classic + LE, paired + connected).
 pub fn start(app: AppHandle) {
-    if !crate::live::bt_present() {
-        return; // no Bluetooth adapter in this PC: nothing to watch (live.rs restarts us when one is plugged in)
+    if !crate::live::bt_present() || crate::live::bt_radio_is_on() == Some(false) {
+        return; // no Bluetooth adapter or radio OFF: nothing to watch until live.rs sees ON
     }
     #[cfg(target_os = "windows")]
     {
+        if BT_RUNNING.swap(true, Ordering::SeqCst) {
+            return;
+        }
         let gen = MAIN_GEN.fetch_add(1, Ordering::SeqCst) + 1;
         std::thread::spawn(move || {
             use windows::Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothDevice, BluetoothLEDevice};
@@ -373,10 +376,16 @@ fn stop_main() {
     }
 }
 
+static BT_RUNNING: AtomicBool = AtomicBool::new(false);
+
 /// Stop everything: watchers, discovery, handlers. After this Bluetooth costs nothing.
 pub fn stop() {
     #[cfg(target_os = "windows")]
     {
+        if !BT_RUNNING.swap(false, Ordering::SeqCst) {
+            SCAN_GEN.fetch_add(1, Ordering::SeqCst);
+            return;
+        }
         MAIN_GEN.fetch_add(1, Ordering::SeqCst);
         SCAN_GEN.fetch_add(1, Ordering::SeqCst);
         std::thread::spawn(|| {

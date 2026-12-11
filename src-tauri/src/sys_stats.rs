@@ -528,7 +528,9 @@ pub struct SysLoad {
 
 #[allow(unused_assignments)]
 #[tauri::command]
-pub async fn get_sys_load() -> SysLoad {
+pub async fn get_sys_load(want_gpu: Option<bool>, want_disk: Option<bool>) -> SysLoad {
+    let want_gpu = want_gpu.unwrap_or(false);
+    let want_disk = want_disk.unwrap_or(false);
     let (mut ram_pct, mut cpu_pct, mut gpu_pct, mut disk_pct) = (0, 0, 0, 0);
     let mut ram_used_gb = 0.0f32;
     #[cfg(target_os = "windows")]
@@ -544,18 +546,24 @@ pub async fn get_sys_load() -> SysLoad {
                 ram_pct = mem.dwMemoryLoad;
                 ram_used_gb = ((mem.ullTotalPhys - mem.ullAvailPhys) as f64 / 1_073_741_824.0) as f32;
             }
-            gpu_pct = gpu::percent();
-            disk_pct = disk_percent();
+            if want_gpu {
+                gpu_pct = gpu::percent();
+            }
+            if want_disk {
+                disk_pct = disk_percent();
+            }
         }
     }
     #[cfg(not(target_os = "windows"))]
-    let _ = (&mut ram_pct, &mut cpu_pct, &mut gpu_pct, &mut disk_pct);
+    let _ = (&mut ram_pct, &mut cpu_pct, &mut gpu_pct, &mut disk_pct, want_gpu, want_disk);
     SysLoad { ram_pct, ram_used_gb, cpu_pct, gpu_pct, disk_pct }
 }
 
 #[allow(unused_assignments)]
 #[tauri::command]
-pub async fn get_sys_stats() -> SysStats {
+pub async fn get_sys_stats(want_gpu: Option<bool>, want_disk: Option<bool>) -> SysStats {
+    let want_gpu = want_gpu.unwrap_or(false);
+    let want_disk = want_disk.unwrap_or(false);
     let mut ram_pct = 0;
     let (mut ram_used_gb, mut ram_total_gb) = (0.0f32, 0.0f32);
     let (mut cpu_pct, mut gpu_pct, mut disk_pct, mut battery_pct, mut charging) = (0, 0, 0, -1, false);
@@ -576,12 +584,18 @@ pub async fn get_sys_stats() -> SysStats {
                 ram_total_gb = (total / 1_073_741_824.0) as f32;
                 ram_used_gb = ((total - avail) / 1_073_741_824.0) as f32;
             }
-            gpu_pct = gpu::percent();
-            disk_pct = disk_percent();
+            if want_gpu {
+                gpu_pct = gpu::percent();
+            }
+            if want_disk {
+                disk_pct = disk_percent();
+            }
             (battery_pct, charging) = battery_info();
             is_fullscreen = foreground_is_fullscreen();
         }
     }
+    #[cfg(not(target_os = "windows"))]
+    let _ = (want_gpu, want_disk);
 
     // Wi-Fi name + signal straight from the native WLAN API (no netsh process any more)
     let mut wifi_name = String::from("Not connected");

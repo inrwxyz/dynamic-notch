@@ -84,10 +84,10 @@ const PEAK_DECAY: f32 = 0.997;
 const ATTACK: f32 = 0.70;
 const RELEASE: f32 = 0.28;
 
-const POLL_ACTIVE: Duration = Duration::from_millis(20);
+const POLL_ACTIVE: Duration = Duration::from_millis(28);
 const POLL_FADE: Duration = Duration::from_millis(60);
 const POLL_IDLE: Duration = Duration::from_millis(150);
-const EMIT_EVERY: Duration = Duration::from_millis(32);
+const EMIT_EVERY: Duration = Duration::from_millis(40);
 const QUIET_AFTER: Duration = Duration::from_millis(1200);
 /// Flat frames sent after the music stops so the UI can switch itself to "quiet".
 const FLAT_FRAMES: u32 = 60;

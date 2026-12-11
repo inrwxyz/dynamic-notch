@@ -546,6 +546,14 @@ unsafe extern "system" fn win_event_proc(
         if hwnd != fg && GetAncestor(hwnd, GA_ROOT) != fg {
             return;
         }
+        static LAST_LOC_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        static LOC_CLOCK: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        let now_ms = LOC_CLOCK.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
+        let prev_ms = LAST_LOC_MS.load(Ordering::Relaxed);
+        if now_ms.saturating_sub(prev_ms) < 80 {
+            return;
+        }
+        LAST_LOC_MS.store(now_ms, Ordering::Relaxed);
         recheck_fullscreen();
         return;
     }

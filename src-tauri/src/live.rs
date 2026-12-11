@@ -98,10 +98,26 @@ pub fn radio_cached(kind: &str) -> Option<bool> {
     }
 }
 
-pub fn radio_store(kind: &str, on: bool) {
+pub fn radio_store(kind: &str, on: bool) -> i8 {
+    let mut prev = -1;
     if let Some(s) = slot(kind) {
-        s.store(on as i8, Ordering::Relaxed);
+        prev = s.swap(on as i8, Ordering::Relaxed);
         RADIO_AT.store(now_secs(), Ordering::Relaxed);
+    }
+    prev
+}
+
+pub fn bt_radio_is_on() -> Option<bool> {
+    let v = RADIO_BT.load(Ordering::Relaxed);
+    if v >= 0 { Some(v == 1) } else { None }
+}
+
+#[cfg(target_os = "windows")]
+fn sync_bt_watchers(app: &AppHandle) {
+    if radio_active("bt") && bt_present() && bt_radio_is_on() == Some(true) {
+        crate::bluetooth::start(app.clone());
+    } else {
+        crate::bluetooth::stop();
     }
 }
 
@@ -130,12 +146,8 @@ fn adapter_changed(app: &AppHandle, name: &str, present: bool) {
             sl.store(-1, Ordering::Relaxed);
         }
     }
-    if name == "bt" && radio_active("bt") {
-        if present && old == 0 {
-            crate::bluetooth::start(app.clone()); // dongle plugged in: bring the device watchers back
-        } else if !present {
-            crate::bluetooth::stop(); // dongle gone: nothing left to watch
-        }
+    if name == "bt" {
+        sync_bt_watchers(app);
     }
     let _ = app.emit("radio-changed", ());
 }
@@ -205,10 +217,14 @@ fn radio_watcher(app: AppHandle) {
             let app2 = app.clone();
             if let Ok(token) = r.StateChanged(&TypedEventHandler::new(move |_, _| {
                 if let Ok(st) = r2.State() {
-                    radio_store(name, st == RadioState::On);
-                }
-                if radio_active(name) {
-                    let _ = app2.emit("radio-changed", ());
+                    let on = st == RadioState::On;
+                    let prev = radio_store(name, on);
+                    if name == "bt" {
+                        sync_bt_watchers(&app2);
+                    }
+                    if prev != on as i8 {
+                        let _ = app2.emit("radio-changed", ());
+                    }
                 }
                 Ok(())
             })) {
@@ -217,31 +233,62 @@ fn radio_watcher(app: AppHandle) {
         }
         adapter_changed(&app, "wifi", has_wifi);
         adapter_changed(&app, "bt", has_bt);
+        sync_bt_watchers(&app);
     }
+}
+
+#[cfg(target_os = "windows")]
+struct HookedSmtc {
+    session: windows::Media::Control::GlobalSystemMediaTransportControlsSession,
+    props: Option<windows::Foundation::EventRegistrationToken>,
+    play: Option<windows::Foundation::EventRegistrationToken>,
+    tl: Option<windows::Foundation::EventRegistrationToken>,
 }
 
 #[cfg(target_os = "windows")]
 fn hook_session(
     app: &AppHandle,
-    s: &windows::Media::Control::GlobalSystemMediaTransportControlsSession,
-) {
+    s: windows::Media::Control::GlobalSystemMediaTransportControlsSession,
+) -> HookedSmtc {
     use windows::Foundation::TypedEventHandler;
     let a = app.clone();
-    let _ = s.MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| {
-        let _ = a.emit("media-changed", ());
-        Ok(())
-    }));
+    let props = s
+        .MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| {
+            let _ = a.emit("media-changed", ());
+            Ok(())
+        }))
+        .ok();
     let b = app.clone();
-    let _ = s.PlaybackInfoChanged(&TypedEventHandler::new(move |_, _| {
-        let _ = b.emit("media-changed", ());
-        Ok(())
-    }));
+    let play = s
+        .PlaybackInfoChanged(&TypedEventHandler::new(move |_, _| {
+            let _ = b.emit("media-changed", ());
+            Ok(())
+        }))
+        .ok();
     // the player was seeked / its position was corrected (also from another app)
     let c = app.clone();
-    let _ = s.TimelinePropertiesChanged(&TypedEventHandler::new(move |_, _| {
-        let _ = c.emit("media-timeline-changed", ());
-        Ok(())
-    }));
+    let tl = s
+        .TimelinePropertiesChanged(&TypedEventHandler::new(move |_, _| {
+            let _ = c.emit("media-timeline-changed", ());
+            Ok(())
+        }))
+        .ok();
+    HookedSmtc { session: s, props, play, tl }
+}
+
+#[cfg(target_os = "windows")]
+fn unhook_sessions(hooked: &mut Vec<HookedSmtc>) {
+    for h in hooked.drain(..) {
+        if let Some(t) = h.props {
+            let _ = h.session.RemoveMediaPropertiesChanged(t);
+        }
+        if let Some(t) = h.play {
+            let _ = h.session.RemovePlaybackInfoChanged(t);
+        }
+        if let Some(t) = h.tl {
+            let _ = h.session.RemoveTimelinePropertiesChanged(t);
+        }
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -254,22 +301,25 @@ fn is_self_media_session(s: &windows::Media::Control::GlobalSystemMediaTransport
 fn attach_media(
     app: &AppHandle,
     m: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager,
+    hooked: &mut Vec<HookedSmtc>,
 ) {
+    unhook_sessions(hooked);
     if let Ok(sessions) = m.GetSessions() {
         for s in sessions {
             if !is_self_media_session(&s) {
-                hook_session(app, &s);
+                hooked.push(hook_session(app, s));
             }
         }
     } else if let Ok(s) = m.GetCurrentSession() {
         if !is_self_media_session(&s) {
-            hook_session(app, &s);
+            hooked.push(hook_session(app, s));
         }
     }
 }
 
 #[cfg(target_os = "windows")]
 fn media_watcher(app: AppHandle) {
+    use std::sync::mpsc;
     use windows::Foundation::TypedEventHandler;
     use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager as Mgr;
     use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
@@ -280,24 +330,28 @@ fn media_watcher(app: AppHandle) {
         Some(m) => m,
         None => return,
     };
-    attach_media(&app, &manager);
-    let m2 = manager.clone();
+    let (tx, rx) = mpsc::channel::<()>();
+    let t2 = tx.clone();
     let a2 = app.clone();
-    let _ = manager.CurrentSessionChanged(&TypedEventHandler::new(move |_, _| {
-        attach_media(&a2, &m2); // the player changed: listen to the new one
+    let _curr_tok = manager.CurrentSessionChanged(&TypedEventHandler::new(move |_, _| {
+        let _ = t2.send(()); // refresh hooked sessions once without stacking old tokens
         let _ = a2.emit("media-changed", ());
         Ok(())
     }));
-    let m3 = manager.clone();
+    let t3 = tx.clone();
     let a3 = app.clone();
-    let _ = manager.SessionsChanged(&TypedEventHandler::new(move |_, _| {
-        attach_media(&a3, &m3); // a player opened or closed
+    let _sess_tok = manager.SessionsChanged(&TypedEventHandler::new(move |_, _| {
+        let _ = t3.send(()); // a player opened or closed
         let _ = a3.emit("media-changed", ());
         Ok(())
     }));
-    loop {
-        std::thread::sleep(std::time::Duration::from_secs(3600));
+    let mut hooked: Vec<HookedSmtc> = Vec::new();
+    let _ = tx.send(());
+    while rx.recv().is_ok() {
+        while rx.recv_timeout(std::time::Duration::from_millis(80)).is_ok() {}
+        attach_media(&app, &manager, &mut hooked);
     }
+    unhook_sessions(&mut hooked);
 }
 
 /// Start the watchers (Windows only). Called once from setup().

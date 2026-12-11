@@ -451,22 +451,29 @@ export function widgetHtml(kind: string | undefined): string {
 }
 
 export function syncDeckWeatherUI(): void {
+  if (appState.currentView !== 'view-control-deck') return;
   const SET = loadSettings();
   const pill = $('deck-weather');
   const tempEl = $('deck-weather-temp');
   if (!pill || !tempEl) return;
   const hasWx = !!(SET.weather && SET.weather.enabled && weather.text);
-  tempEl.textContent = hasWx ? weather.text : '--°';
-  pill.title = weather.place ? `${weather.condition || 'Weather'} • ${weather.place}` : 'Weather';
-  const oldSvg = pill.querySelector('svg');
-  if (hasWx && oldSvg) {
-    const tmp = document.createElement('span');
-    tmp.innerHTML = getActiveWeatherIcon();
-    const newSvg = tmp.querySelector('svg');
-    if (newSvg) {
-      newSvg.setAttribute('width', '14');
-      newSvg.setAttribute('height', '14');
-      oldSvg.replaceWith(newSvg);
+  const nextTemp = hasWx ? weather.text : '--°';
+  if (tempEl.textContent !== nextTemp) tempEl.textContent = nextTemp;
+  const nextTitle = weather.place ? `${weather.condition || 'Weather'} • ${weather.place}` : 'Weather';
+  if (pill.title !== nextTitle) pill.title = nextTitle;
+  const iconKey = hasWx ? `${weather.code}:${weather.isDay}` : '';
+  if (hasWx && pill.dataset.wxKey !== iconKey) {
+    const oldSvg = pill.querySelector('svg');
+    if (oldSvg) {
+      const tmp = document.createElement('span');
+      tmp.innerHTML = getActiveWeatherIcon();
+      const newSvg = tmp.querySelector('svg');
+      if (newSvg) {
+        newSvg.setAttribute('width', '14');
+        newSvg.setAttribute('height', '14');
+        oldSvg.replaceWith(newSvg);
+        pill.dataset.wxKey = iconKey;
+      }
     }
   }
 }

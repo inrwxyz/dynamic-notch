@@ -714,12 +714,16 @@ export function showBtConnectHud(name: string | undefined, kind: string | undefi
 }
 
 let prevConnectedBtDevs: Set<string> | null = null;
-export async function checkNewBtConnections(): Promise<void> {
+export async function checkNewBtConnections(seedOnly = false): Promise<void> {
+  if (appState.btPresent === false || !appState.btRadio) {
+    prevConnectedBtDevs = new Set();
+    return;
+  }
   try {
     const devs = await invokeTauri<BtDevice[]>('get_bt_devices');
     if (!Array.isArray(devs)) return;
     const connected = devs.filter((d) => d && d.connected);
-    if (prevConnectedBtDevs === null) {
+    if (seedOnly || prevConnectedBtDevs === null) {
       prevConnectedBtDevs = new Set(connected.map((d) => d.name));
       return;
     }
@@ -741,9 +745,20 @@ export async function checkNewBtConnections(): Promise<void> {
   }
 }
 
+let btChangedT: ReturnType<typeof setTimeout> | undefined;
+
 export function initBluetooth(): void {
   bus.on<DeviceHudOptions>('hud:show', (o) => showDeviceHud(o));
   bus.on<boolean>('hud:hide', (instant) => hideDeviceHud(instant));
+  bus.on<boolean>('bt:radio-state', (on) => {
+    if (!on) {
+      prevConnectedBtDevs = new Set();
+      setBtCaption([]);
+    }
+  });
+  bus.on('bt:seed-baseline', () => {
+    void checkNewBtConnections(true);
+  });
 
   $('tile-bt')?.addEventListener('click', (e) => {
     if (appState.btPresent === false) return;
@@ -761,11 +776,14 @@ export function initBluetooth(): void {
   $('btn-more-bt')?.addEventListener('click', () => invokeTauri('open_bt_settings'));
 
   listenTauri('bluetooth-changed', () => {
-    setTimeout(() => {
+    clearTimeout(btChangedT);
+    btChangedT = setTimeout(() => {
       bus.emit('bt:refresh');
-      void checkNewBtConnections();
+      if (appState.btRadio && appState.btPresent !== false) {
+        void checkNewBtConnections(false);
+      }
       if (isBtOpen()) void loadBtList(true);
-    }, 400);
+    }, 300);
   });
   listenTauri('bluetooth-nearby', () => {
     setTimeout(renderBtNearby, 500);
@@ -774,8 +792,4 @@ export function initBluetooth(): void {
     const raw = e as unknown as BtPromptPayload & { payload?: BtPromptPayload };
     showBtPrompt(raw?.payload !== undefined ? raw.payload : raw);
   });
-
-  invokeTauri('bt_backend', { on: true }).catch(() => {});
-  setTimeout(checkNewBtConnections, 1200);
-  setInterval(checkNewBtConnections, 3500);
 }

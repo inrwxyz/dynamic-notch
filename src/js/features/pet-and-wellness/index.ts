@@ -772,15 +772,27 @@ export function initCompanionAndWellness(): void {
     }
   }).observe(island, { attributes: true, attributeFilter: ['class'] });
 
+  let activityTimer: ReturnType<typeof setInterval> | 0 = 0;
+  const syncActivityTimer = (): void => {
+    const needed = cc().enabled || wc().enabled;
+    if (needed && !activityTimer) {
+      activityTimer = setInterval(tick, TICK_S * 1000);
+    } else if (!needed && activityTimer) {
+      clearInterval(activityTimer);
+      activityTimer = 0;
+    }
+  };
+
   onSettings(() => {
     _cachedCC = null;
     renderedKey = '';
     applyCompanion();
+    syncActivityTimer();
     if (!wc().enabled && wlOpen) hideHud(true);
   });
 
   applyCompanion();
-  setInterval(tick, TICK_S * 1000);
+  syncActivityTimer();
 
   listenTauri<string>('companion-demo', (k) => {
     const raw = k as unknown as string | { payload?: string } | undefined;

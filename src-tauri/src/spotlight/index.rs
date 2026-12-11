@@ -21,7 +21,7 @@ struct CachedIndex {
 }
 
 const MAX_INDEX_ENTRIES: usize = 8000;
-const REFRESH_TTL: Duration = Duration::from_secs(45);
+const REFRESH_TTL: Duration = Duration::from_secs(300);
 
 static INDEX: OnceLock<Mutex<CachedIndex>> = OnceLock::new();
 
